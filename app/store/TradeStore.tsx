@@ -164,7 +164,7 @@ export type ActiveTrade = {
 
 export type AiSuggestion = {
   symbol: string;
-  type: "ENTRY_BLOCKED" | "EXIT_SUGGESTED";
+  type: "ENTRY_BLOCKED" | "EXIT_SUGGESTED" | "REGIME_CAUTION";
   marketRegime: string;
   confidence: number;
   reason: string;
