@@ -1507,13 +1507,15 @@ export default function TradePage() {
               className="w-full h-10 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="Select Preset"  hidden>Select Preset</option>
+              <option value="high">High Target</option>
+              <option value="low_target">Low Target</option>
+              <option value="low_scalp">Low Scalp</option>
               <option value="nifty_default">Nifty Default</option>
               <option value="sensex_default">Sensex Default</option>
               <option value="autotrigger_nifty">Auto Trigger Nifty</option>
               <option value="autotrigger_sensex">Auto Trigger Sensex</option>
               <option value="nifty_low">Nifty Low</option>
               <option value="sensex_low">Sensex Low</option>
-              <option value="high">High Target</option>
               <option value="allclear">All Clear</option>
             </select>
           </div>
@@ -1535,6 +1537,12 @@ export default function TradePage() {
                   {i + 1}
                 </option>
               ))}
+              <option key="15" value="15">
+                15
+              </option>
+              <option key="20" value="20">
+                20
+              </option>
             </select>
           </div>
 
