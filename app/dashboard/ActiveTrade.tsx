@@ -10,7 +10,7 @@ import type { ActiveTrade as ActiveTradeType, WaitingTrade } from "../store/Trad
 import { useTradeStore } from "../store/TradeStore";
 import { BASE_PATH } from "@/lib/basePath";
 import { sortSymbolsByPairs } from "@/lib/symbol-sort";
-import { AutoTriggerRow, AutoExecuteExitRow } from "./TriggerRows";
+import { AutoTriggerRow, AutoExecuteExitRow, LtpRow } from "./TriggerRows";
 
 function TradeLogsConsole({ logs }: { logs: string[] }) {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -417,6 +417,7 @@ export default function ActiveTrade({
                 }}>
                   <AutoTriggerRow symbol={t.symbol} activeLtps={activeLtps} inPosition={t.inPosition} autoTriggerBuyPrice={t.autoTriggerBuyPrice} autoTriggerBuyMode={t.autoTriggerBuyMode} labelOnTop />
                   <AutoExecuteExitRow symbol={t.symbol} activeLtps={activeLtps} inPosition={t.inPosition} autoExecuteExitPrice={t.autoExecuteExitPrice} labelOnTop />
+                  <LtpRow symbol={t.symbol} activeLtps={activeLtps} />
                 </div>
               )}
 
@@ -597,12 +598,13 @@ export default function ActiveTrade({
 
                 {forceBuyEnabled && (
                   <div style={{
-                    display: "flex", justifyContent: "center",
+                    display: "flex", flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 10,
                     marginTop: 10, padding: "10px 12px", borderRadius: 10,
                     border: "1px solid var(--theme-popup-field-border)",
                     background: "var(--theme-popup-field-bg)",
                   }}>
                     <AutoTriggerRow symbol={t.symbol} activeLtps={activeLtps} inPosition={false} autoTriggerBuyPrice={t.autoTriggerBuyPrice} autoTriggerBuyMode={t.autoTriggerBuyMode} labelOnTop />
+                    <LtpRow symbol={t.symbol} activeLtps={activeLtps} />
                   </div>
                 )}
 
