@@ -417,7 +417,7 @@ export default function ActiveTrade({
                 }}>
                   <AutoTriggerRow symbol={t.symbol} activeLtps={activeLtps} inPosition={t.inPosition} autoTriggerBuyPrice={t.autoTriggerBuyPrice} autoTriggerBuyMode={t.autoTriggerBuyMode} labelOnTop />
                   <AutoExecuteExitRow symbol={t.symbol} activeLtps={activeLtps} inPosition={t.inPosition} autoExecuteExitPrice={t.autoExecuteExitPrice} labelOnTop />
-                  <LtpRow symbol={t.symbol} activeLtps={activeLtps} />
+                  <LtpRow symbol={t.symbol} activeLtps={activeLtps} lotSize={t.lotSize} lotValue={t.lotValue} />
                 </div>
               )}
 
@@ -604,7 +604,7 @@ export default function ActiveTrade({
                     background: "var(--theme-popup-field-bg)",
                   }}>
                     <AutoTriggerRow symbol={t.symbol} activeLtps={activeLtps} inPosition={false} autoTriggerBuyPrice={t.autoTriggerBuyPrice} autoTriggerBuyMode={t.autoTriggerBuyMode} labelOnTop />
-                    <LtpRow symbol={t.symbol} activeLtps={activeLtps} />
+                    <LtpRow symbol={t.symbol} activeLtps={activeLtps} lotSize={t.lotSize} lotValue={t.lotValue} />
                   </div>
                 )}
 
