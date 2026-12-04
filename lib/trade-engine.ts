@@ -23,6 +23,16 @@ import fs from "fs";
 import path from "path";
 
 import { getAiGuardSettings, isAiGuardActive, analyzeMarketRegime, loadAiSettingsFromDisk, addAiLog, addAiErrorLog, type AiSuggestion, type AiAnalysisResult } from "./ai-guard";
+import { getNiftyCandleState } from "./nifty-live";
+
+// Rolling price ticks per symbol for backtracking momentum check
+const symbolPriceHistory: Record<string, number[]> = {};
+let lastScalpCandleTime = "";
+let lastHoldCandleTime = "";
+let watchSawTargetCE = false;
+let watchDippedBelowCE = false;
+let watchSawTargetPE = false;
+let watchDippedBelowPE = false;
 
 
 
@@ -642,6 +652,10 @@ export interface WatchdogSettings {
   watchdogSlPoints: number;
   watchdogAiSlEnabled: boolean;
   watchdogAiSlPoints: number;
+  scalpingEnabled?: boolean;
+  scalpingMinHealthyBody?: number;
+  scalpingTargetPoints?: number;
+  scalpingSymbols?: Record<string, boolean>;
 }
 
 const DEFAULT_WATCHDOG_CHECKPOINTS: WatchdogCheckpoint[] = [
@@ -663,6 +677,10 @@ let watchdogSlEnabled = false;
 let watchdogSlPoints = 15;
 let watchdogAiSlEnabled = false;
 let watchdogAiSlPoints = 10;
+let scalpingEnabled = false;
+let scalpingMinHealthyBody = 10;
+let scalpingTargetPoints = 6;
+let scalpingSymbols: Record<string, boolean> = {};
 
 // Symbols whose active position was filled via an AI buffer fire — value is the fill time (epoch ms).
 // The AI-buffer SL watch arms only for the entry candle + next candle, then self-expires.
@@ -676,6 +694,10 @@ export function getWatchdogSettings(): WatchdogSettings {
     watchdogSlPoints,
     watchdogAiSlEnabled,
     watchdogAiSlPoints,
+    scalpingEnabled,
+    scalpingMinHealthyBody,
+    scalpingTargetPoints,
+    scalpingSymbols: { ...scalpingSymbols },
   };
 }
 
@@ -694,6 +716,18 @@ export function setWatchdogSettings(settings: Partial<WatchdogSettings>) {
   }
   if (typeof settings.watchdogAiSlPoints === "number" && Number.isFinite(settings.watchdogAiSlPoints)) {
     watchdogAiSlPoints = Math.max(0, settings.watchdogAiSlPoints);
+  }
+  if (typeof settings.scalpingEnabled === "boolean") {
+    scalpingEnabled = settings.scalpingEnabled;
+  }
+  if (typeof settings.scalpingMinHealthyBody === "number" && Number.isFinite(settings.scalpingMinHealthyBody)) {
+    scalpingMinHealthyBody = Math.max(1, settings.scalpingMinHealthyBody);
+  }
+  if (typeof settings.scalpingTargetPoints === "number" && Number.isFinite(settings.scalpingTargetPoints)) {
+    scalpingTargetPoints = Math.max(1, settings.scalpingTargetPoints);
+  }
+  if (settings.scalpingSymbols && typeof settings.scalpingSymbols === "object") {
+    scalpingSymbols = { ...settings.scalpingSymbols };
   }
   if (Array.isArray(settings.watchdogCheckpoints)) {
     watchdogCheckpoints = settings.watchdogCheckpoints.slice(0, DEFAULT_WATCHDOG_CHECKPOINTS.length).map((cp, idx) => ({
@@ -1046,6 +1080,12 @@ function loadState() {
       if (typeof data.watchdogSlPoints === "number" && Number.isFinite(data.watchdogSlPoints)) watchdogSlPoints = Math.max(0, data.watchdogSlPoints);
       if (typeof data.watchdogAiSlEnabled === "boolean") watchdogAiSlEnabled = data.watchdogAiSlEnabled;
       if (typeof data.watchdogAiSlPoints === "number" && Number.isFinite(data.watchdogAiSlPoints)) watchdogAiSlPoints = Math.max(0, data.watchdogAiSlPoints);
+      if (typeof data.scalpingEnabled === "boolean") scalpingEnabled = data.scalpingEnabled;
+      if (typeof data.scalpingMinHealthyBody === "number" && Number.isFinite(data.scalpingMinHealthyBody)) scalpingMinHealthyBody = Math.max(1, data.scalpingMinHealthyBody);
+      if (typeof data.scalpingTargetPoints === "number" && Number.isFinite(data.scalpingTargetPoints)) scalpingTargetPoints = Math.max(1, data.scalpingTargetPoints);
+      if (data.scalpingSymbols && typeof data.scalpingSymbols === "object") {
+        scalpingSymbols = { ...data.scalpingSymbols };
+      }
       if (Array.isArray(data.watchdogCheckpoints)) {
         watchdogCheckpoints = data.watchdogCheckpoints.slice(0, DEFAULT_WATCHDOG_CHECKPOINTS.length).map((cp: { points?: unknown; breakBelow?: unknown; trailing?: unknown }, idx: number) => ({
           points: typeof cp.points === "number" ? cp.points : (DEFAULT_WATCHDOG_CHECKPOINTS[idx]?.points ?? 0),
@@ -1142,6 +1182,10 @@ function persistState() {
       watchdogSlPoints,
       watchdogAiSlEnabled,
       watchdogAiSlPoints,
+      scalpingEnabled,
+      scalpingMinHealthyBody,
+      scalpingTargetPoints,
+      scalpingSymbols,
       niftySignalBinding,
       symbolsWithFirstSignal: [...symbolsWithFirstSignal],
       symbolHistoryStatus,
@@ -1531,6 +1575,7 @@ function activateWaitingTrade(symbol: string, entryPrice: string, logLine: strin
   queueSound("enter");
 
   const isReEntry = logLine.includes("RE-ENTRY") || logLine.includes("REENTER");
+  const isScalp = logLine.includes("SCALPING BUY");
   const armTrailing = isReEntry && trade.reEntryAsTrailingEnabled && trade.trailingAfterTargetEnabled;
 
   const initLogs = [
@@ -1586,11 +1631,10 @@ function activateWaitingTrade(symbol: string, entryPrice: string, logLine: strin
 
 
 
-    targetPointsEnabled: trade.targetPointsEnabled,
-
-
-
-    targetPoints: trade.targetPoints,
+    targetPointsEnabled: isScalp ? true : trade.targetPointsEnabled,
+    targetPoints: isScalp
+      ? (trade.targetPointsEnabled && trade.targetPoints > 0 ? trade.targetPoints : scalpingTargetPoints)
+      : trade.targetPoints,
 
 
 
@@ -4361,20 +4405,150 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
         }
       }
     }
-
-
-
   }
-
-
-
 }
 
+// ─── Scalping Watchdog Engine ───
+// Live reversal scalping on NIFTY 50 1-minute feed with option price backtracking
+function checkScalpingWatchdog(ltpMap: Record<string, number>) {
+  if (!watchdogEnabled || !scalpingEnabled) return;
 
+  const eligibleTrades = waitingTrades.filter(
+    (t) => scalpingSymbols[t.symbol] !== false
+  );
+  if (eligibleTrades.length === 0) return;
 
+  const niftyState = getNiftyCandleState();
+  if (!niftyState.prevCandle || !niftyState.currentCandle) return;
 
+  const { prevCandle, currentCandle, ltp: niftyLtp } = niftyState;
+  if (!Number.isFinite(niftyLtp) || niftyLtp <= 0) return;
 
+  const candleTime = String(currentCandle.time);
+  if (lastScalpCandleTime === candleTime) return;
 
+  // Reset watching period state upon new candle arrival
+  if (lastHoldCandleTime !== candleTime) {
+    lastHoldCandleTime = candleTime;
+    watchSawTargetCE = false;
+    watchDippedBelowCE = false;
+    watchSawTargetPE = false;
+    watchDippedBelowPE = false;
+  }
+
+  // Previous candle body height in Nifty points
+  const prevBody = Math.abs(prevCandle.close - prevCandle.open);
+  if (prevBody < scalpingMinHealthyBody) return;
+
+  // Elapsed seconds into the live candle
+  const now = new Date();
+  const elapsedSec = now.getSeconds();
+  const currentTime = now.toLocaleTimeString("en-GB", { hour12: false });
+
+  // ── CE Scalp: Bullish Reversal after healthy RED candle ──
+  const isRedToGreenReversal =
+    prevCandle.close < prevCandle.open && // prev candle was RED
+    niftyLtp > currentCandle.open &&      // live candle is GREEN
+    niftyLtp > prevCandle.open;           // crossed above prev RED candle's open!
+
+  if (isRedToGreenReversal) {
+    const greenMove = niftyLtp - currentCandle.open;
+
+    // During the entire 10-second watching period (20s to 30s):
+    if (elapsedSec >= 20 && elapsedSec <= 30) {
+      if (greenMove >= 1.5 * prevBody) {
+        watchSawTargetCE = true;
+      } else {
+        watchDippedBelowCE = true;
+      }
+    }
+
+    const isBurst = elapsedSec >= 5 && elapsedSec <= 15 && greenMove >= 2.0 * prevBody;
+    // After watching period (>= 30s): triggered if sustained throughout and at +50% or higher
+    const isSustained = elapsedSec >= 30 && greenMove >= 1.5 * prevBody && watchSawTargetCE && !watchDippedBelowCE;
+
+    if (isBurst || isSustained) {
+      const ceCandidates = eligibleTrades.filter((t) => t.symbol.endsWith("CE"));
+      for (const t of ceCandidates) {
+        // Backtracking check: ensure option LTP is holding / increasing
+        const hist = symbolPriceHistory[t.symbol] || [];
+        const currentOptionLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+        if (!Number.isFinite(currentOptionLtp) || currentOptionLtp <= 0) continue;
+
+        if (hist.length >= 2) {
+          const prevOptionLtp = hist[hist.length - 2];
+          if (currentOptionLtp < prevOptionLtp) continue;
+        }
+
+        const patternType = isBurst
+          ? `BURST (2x height in ${elapsedSec}s)`
+          : `SUSTAINED (held +50% across 20-30s window, triggered at ${elapsedSec}s)`;
+
+        const logMsg = `WATCHDOG SCALPING BUY (CE ${patternType} — Nifty reversed +${greenMove.toFixed(1)} pts above red open ${prevCandle.open}) at ₹${currentOptionLtp.toFixed(2)} at ${currentTime}`;
+
+        console.log(`[scalping-watchdog] Triggering BUY for ${t.symbol} — ${logMsg}`);
+        activateWaitingTrade(t.symbol, String(currentOptionLtp), logMsg);
+
+        lastScalpCandleTime = candleTime;
+        break; // One scalp buy per signal
+      }
+    }
+  } else if (elapsedSec >= 20 && elapsedSec <= 30) {
+    watchDippedBelowCE = true;
+  }
+
+  // ── PE Scalp: Bearish Reversal after healthy GREEN candle ──
+  const isGreenToRedReversal =
+    prevCandle.close > prevCandle.open && // prev candle was GREEN
+    niftyLtp < currentCandle.open &&      // live candle is RED
+    niftyLtp < prevCandle.open;           // crossed below prev GREEN candle's open!
+
+  if (isGreenToRedReversal) {
+    const redMove = currentCandle.open - niftyLtp;
+
+    // During the entire 10-second watching period (20s to 30s):
+    if (elapsedSec >= 20 && elapsedSec <= 30) {
+      if (redMove >= 1.5 * prevBody) {
+        watchSawTargetPE = true;
+      } else {
+        watchDippedBelowPE = true;
+      }
+    }
+
+    const isBurst = elapsedSec >= 5 && elapsedSec <= 15 && redMove >= 2.0 * prevBody;
+    // After watching period (>= 30s): triggered if sustained throughout and at -50% or lower
+    const isSustained = elapsedSec >= 30 && redMove >= 1.5 * prevBody && watchSawTargetPE && !watchDippedBelowPE;
+
+    if (isBurst || isSustained) {
+      const peCandidates = eligibleTrades.filter((t) => t.symbol.endsWith("PE"));
+      for (const t of peCandidates) {
+        // Backtracking check: ensure option LTP is holding / increasing
+        const hist = symbolPriceHistory[t.symbol] || [];
+        const currentOptionLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+        if (!Number.isFinite(currentOptionLtp) || currentOptionLtp <= 0) continue;
+
+        if (hist.length >= 2) {
+          const prevOptionLtp = hist[hist.length - 2];
+          if (currentOptionLtp < prevOptionLtp) continue;
+        }
+
+        const patternType = isBurst
+          ? `BURST (2x height in ${elapsedSec}s)`
+          : `SUSTAINED (held +50% across 20-30s window, triggered at ${elapsedSec}s)`;
+
+        const logMsg = `WATCHDOG SCALPING BUY (PE ${patternType} — Nifty dropped -${redMove.toFixed(1)} pts below green open ${prevCandle.open}) at ₹${currentOptionLtp.toFixed(2)} at ${currentTime}`;
+
+        console.log(`[scalping-watchdog] Triggering BUY for ${t.symbol} — ${logMsg}`);
+        activateWaitingTrade(t.symbol, String(currentOptionLtp), logMsg);
+
+        lastScalpCandleTime = candleTime;
+        break;
+      }
+    }
+  } else if (elapsedSec >= 20 && elapsedSec <= 30) {
+    watchDippedBelowPE = true;
+  }
+}
 
 // ─── Main tick: called every 1 second by the server-side setInterval ───
 
@@ -4658,6 +4832,33 @@ async function tick() {
 
       } catch { /* market data not running */ }
 
+    }
+
+    // 3b. Scalping Watchdog Check
+    if (watchdogEnabled && scalpingEnabled && waitingTrades.length > 0) {
+      const waitingSymbols = waitingTrades.map((t) => t.symbol).join(",");
+      const scalpLtpMap: Record<string, number> = {};
+      try {
+        const res = await fetch(`${API_URL}/prices?symbols=${waitingSymbols}`);
+        const prices = await res.json();
+        if (Array.isArray(prices)) {
+          for (const p of prices) {
+            if (p?.symbol && Number.isFinite(Number(p.ltp))) {
+              const val = Number(p.ltp);
+              scalpLtpMap[p.symbol] = val;
+              latestKnownLtp[p.symbol] = val;
+
+              // Append to rolling history (keep last 5 ticks)
+              const hist = symbolPriceHistory[p.symbol] || [];
+              hist.push(val);
+              if (hist.length > 5) hist.shift();
+              symbolPriceHistory[p.symbol] = hist;
+            }
+          }
+        }
+      } catch { /* market data not running */ }
+
+      checkScalpingWatchdog(scalpLtpMap);
     }
 
     // 4. Auto Trigger check — auto-activate waiting trades based on time and/or price

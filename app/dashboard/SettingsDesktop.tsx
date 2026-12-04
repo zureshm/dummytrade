@@ -8,6 +8,7 @@ import { BASE_PATH } from "@/lib/basePath";
 import { useTheme } from "@/components/ThemeProvider";
 import { useTradeStore } from "../store/TradeStore";
 import { useSharedAiSettings } from "@/lib/useSharedAiSettings";
+import ScalpingWatchdogSection from "./ScalpingWatchdogSection";
 
 const APP_VERSION = "1.0.0";
 
@@ -140,6 +141,10 @@ export default function SettingsDesktop() {
   const [watchdogSlPoints, setWatchdogSlPoints] = useState(15);
   const [watchdogAiSlEnabled, setWatchdogAiSlEnabled] = useState(false);
   const [watchdogAiSlPoints, setWatchdogAiSlPoints] = useState(10);
+  const [scalpingEnabled, setScalpingEnabled] = useState(false);
+  const [scalpingMinHealthyBody, setScalpingMinHealthyBody] = useState(10);
+  const [scalpingTargetPoints, setScalpingTargetPoints] = useState(6);
+  const [scalpingSymbols, setScalpingSymbols] = useState<Record<string, boolean>>({});
   const watchdogLoadedRef = useRef(false);
   const watchdogDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -227,6 +232,10 @@ export default function SettingsDesktop() {
           if (typeof data.watchdogSlPoints === "number") setWatchdogSlPoints(data.watchdogSlPoints);
           if (typeof data.watchdogAiSlEnabled === "boolean") setWatchdogAiSlEnabled(data.watchdogAiSlEnabled);
           if (typeof data.watchdogAiSlPoints === "number") setWatchdogAiSlPoints(data.watchdogAiSlPoints);
+          if (typeof data.scalpingEnabled === "boolean") setScalpingEnabled(data.scalpingEnabled);
+          if (typeof data.scalpingMinHealthyBody === "number") setScalpingMinHealthyBody(data.scalpingMinHealthyBody);
+          if (typeof data.scalpingTargetPoints === "number") setScalpingTargetPoints(data.scalpingTargetPoints);
+          if (data.scalpingSymbols && typeof data.scalpingSymbols === "object") setScalpingSymbols(data.scalpingSymbols);
           watchdogLoadedRef.current = true;
         }
       })
@@ -419,13 +428,28 @@ export default function SettingsDesktop() {
           watchdogSlPoints,
           watchdogAiSlEnabled,
           watchdogAiSlPoints,
+          scalpingEnabled,
+          scalpingMinHealthyBody,
+          scalpingTargetPoints,
+          scalpingSymbols,
         }),
       }).catch((err) => console.error("Failed to save watchdog settings:", err));
     }, 400);
     return () => {
       if (watchdogDebounceRef.current) clearTimeout(watchdogDebounceRef.current);
     };
-  }, [watchdogEnabled, watchdogCheckpoints, watchdogSlEnabled, watchdogSlPoints, watchdogAiSlEnabled, watchdogAiSlPoints]);
+  }, [
+    watchdogEnabled,
+    watchdogCheckpoints,
+    watchdogSlEnabled,
+    watchdogSlPoints,
+    watchdogAiSlEnabled,
+    watchdogAiSlPoints,
+    scalpingEnabled,
+    scalpingMinHealthyBody,
+    scalpingTargetPoints,
+    scalpingSymbols,
+  ]);
 
   // Test API key when it changes (or provider changes)
   const testAiConnection = useCallback(async () => {
@@ -953,6 +977,21 @@ export default function SettingsDesktop() {
                           Applies only to BUYs fired from the AI buffer. Watchdog watches the entry candle and the next candle: quiet for the first 20s of each, then exits if LTP drops <span className="font-bold text-rose-400">{watchdogAiSlPoints} pts</span> below the buy price. Watch ends after 2 candles.
                         </div>
                       </div>
+
+                      {/* Scalping Area */}
+                      <ScalpingWatchdogSection
+                        disabled={!watchdogEnabled}
+                        scalpingEnabled={scalpingEnabled}
+                        onToggleScalping={setScalpingEnabled}
+                        scalpingMinHealthyBody={scalpingMinHealthyBody}
+                        onChangeMinHealthyBody={setScalpingMinHealthyBody}
+                        scalpingTargetPoints={scalpingTargetPoints}
+                        onChangeTargetPoints={setScalpingTargetPoints}
+                        scalpingSymbols={scalpingSymbols}
+                        onToggleSymbol={(sym, enabled) => {
+                          setScalpingSymbols((prev) => ({ ...prev, [sym]: enabled }));
+                        }}
+                      />
                     </>
                   )}
                   </>

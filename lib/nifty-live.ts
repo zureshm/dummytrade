@@ -20,6 +20,16 @@ export function getNiftyLive() {
   return { open: niftyOpen, ltp: niftyLtp };
 }
 
+export function getNiftyCandleState() {
+  const prevCandle = completedCandles.length > 0 ? completedCandles[completedCandles.length - 1] : null;
+  return {
+    prevCandle,
+    currentCandle,
+    open: niftyOpen,
+    ltp: niftyLtp,
+  };
+}
+
 function calculateEMA(prices: number[], period: number): number[] {
   if (prices.length < period) return [];
   const ema: number[] = [];
@@ -157,8 +167,34 @@ let wsReconnectTimer: ReturnType<typeof setTimeout> | null = null;
 let wsBuffer = Buffer.alloc(0);
 const wsDisposed = false;
 
+function fetchNiftyRestSnapshot() {
+  try {
+    const restUrl = new URL(API_BASE_URL + "/nifty50-candles");
+    http.get(restUrl, (res) => {
+      let data = "";
+      res.on("data", (chunk) => { data += chunk; });
+      res.on("end", () => {
+        try {
+          const d = JSON.parse(data);
+          if (Array.isArray(d.completedCandles)) {
+            completedCandles = d.completedCandles;
+          }
+          if (d.currentCandle) {
+            currentCandle = d.currentCandle;
+            if (typeof d.currentCandle.open === "number" && typeof d.currentCandle.close === "number") {
+              niftyOpen = d.currentCandle.open;
+              niftyLtp = d.currentCandle.close;
+            }
+          }
+        } catch {}
+      });
+    }).on("error", () => {});
+  } catch {}
+}
+
 function connectNiftyWs() {
   if (wsDisposed) return;
+  fetchNiftyRestSnapshot();
 
   const key = crypto.randomBytes(16).toString("base64");
 
