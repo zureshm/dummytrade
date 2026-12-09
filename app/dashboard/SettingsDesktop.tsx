@@ -8,6 +8,7 @@ import { BASE_PATH } from "@/lib/basePath";
 import { useTheme } from "@/components/ThemeProvider";
 import { useTradeStore } from "../store/TradeStore";
 import { useSharedAiSettings } from "@/lib/useSharedAiSettings";
+import { useSharedWatchdogSettings } from "@/lib/useSharedWatchdogSettings";
 import ScalpingWatchdogSection from "./ScalpingWatchdogSection";
 
 const APP_VERSION = "1.0.0";
@@ -123,28 +124,24 @@ export default function SettingsDesktop() {
   const autoCutoffLoadedRef = useRef(false);
   const autoCutoffDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [watchdogEnabled, setWatchdogEnabled] = useState(false);
-  const [watchdogCheckpoints, setWatchdogCheckpoints] = useState<Array<{ points: number; breakBelow: number; trailing?: boolean }>>([
-    { points: 16, breakBelow: 10 },
-    { points: 25, breakBelow: 15 },
-    { points: 40, breakBelow: 25 },
-    { points: 60, breakBelow: 40 },
-    { points: 100, breakBelow: 80 },
-    { points: 130, breakBelow: 105 },
-    { points: 150, breakBelow: 125 },
-    { points: 170, breakBelow: 145 },
-    { points: 190, breakBelow: 160 },
-    { points: 210, breakBelow: 180 },
-  ]);
+  const { settings: watchdogSettings, updateSettings: updateWatchdogSettings } = useSharedWatchdogSettings();
+  const watchdogEnabled = watchdogSettings.watchdogEnabled;
+  const watchdogCheckpoints = watchdogSettings.watchdogCheckpoints;
+  const watchdogSlEnabled = watchdogSettings.watchdogSlEnabled;
+  const watchdogSlPoints = watchdogSettings.watchdogSlPoints;
+  const watchdogAiSlEnabled = watchdogSettings.watchdogAiSlEnabled;
+  const watchdogAiSlPoints = watchdogSettings.watchdogAiSlPoints;
+  const scalpingEnabled = watchdogSettings.scalpingEnabled;
+  const scalpingMinHealthyBody = watchdogSettings.scalpingMinHealthyBody;
+  const scalpingTargetPoints = watchdogSettings.scalpingTargetPoints;
+  const scalpingTargetBuffer = watchdogSettings.scalpingTargetBuffer;
+  const scalpingSymbols = watchdogSettings.scalpingSymbols;
+  const liveReversalEnabled = watchdogSettings.liveReversalEnabled;
+  const trendScalpEnabled = watchdogSettings.trendScalpEnabled;
+  const scalpingPremiumConfirmPct = watchdogSettings.scalpingPremiumConfirmPct;
+  const trendScalpHoldSec = watchdogSettings.trendScalpHoldSec;
+
   const [watchdogTab, setWatchdogTab] = useState<"profit" | "negative">("profit");
-  const [watchdogSlEnabled, setWatchdogSlEnabled] = useState(false);
-  const [watchdogSlPoints, setWatchdogSlPoints] = useState(15);
-  const [watchdogAiSlEnabled, setWatchdogAiSlEnabled] = useState(false);
-  const [watchdogAiSlPoints, setWatchdogAiSlPoints] = useState(10);
-  const [scalpingEnabled, setScalpingEnabled] = useState(false);
-  const [scalpingMinHealthyBody, setScalpingMinHealthyBody] = useState(10);
-  const [scalpingTargetPoints, setScalpingTargetPoints] = useState(6);
-  const [scalpingSymbols, setScalpingSymbols] = useState<Record<string, boolean>>({});
   const watchdogLoadedRef = useRef(false);
   const watchdogDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -224,18 +221,23 @@ export default function SettingsDesktop() {
       .then((r) => r.json())
       .then((data) => {
         if (data && typeof data === "object") {
-          if (typeof data.watchdogEnabled === "boolean") setWatchdogEnabled(data.watchdogEnabled);
-          if (Array.isArray(data.watchdogCheckpoints)) {
-            setWatchdogCheckpoints(data.watchdogCheckpoints);
-          }
-          if (typeof data.watchdogSlEnabled === "boolean") setWatchdogSlEnabled(data.watchdogSlEnabled);
-          if (typeof data.watchdogSlPoints === "number") setWatchdogSlPoints(data.watchdogSlPoints);
-          if (typeof data.watchdogAiSlEnabled === "boolean") setWatchdogAiSlEnabled(data.watchdogAiSlEnabled);
-          if (typeof data.watchdogAiSlPoints === "number") setWatchdogAiSlPoints(data.watchdogAiSlPoints);
-          if (typeof data.scalpingEnabled === "boolean") setScalpingEnabled(data.scalpingEnabled);
-          if (typeof data.scalpingMinHealthyBody === "number") setScalpingMinHealthyBody(data.scalpingMinHealthyBody);
-          if (typeof data.scalpingTargetPoints === "number") setScalpingTargetPoints(data.scalpingTargetPoints);
-          if (data.scalpingSymbols && typeof data.scalpingSymbols === "object") setScalpingSymbols(data.scalpingSymbols);
+          updateWatchdogSettings({
+            watchdogEnabled: Boolean(data.watchdogEnabled),
+            watchdogCheckpoints: Array.isArray(data.watchdogCheckpoints) ? data.watchdogCheckpoints : watchdogSettings.watchdogCheckpoints,
+            watchdogSlEnabled: Boolean(data.watchdogSlEnabled),
+            watchdogSlPoints: typeof data.watchdogSlPoints === "number" ? data.watchdogSlPoints : 15,
+            watchdogAiSlEnabled: Boolean(data.watchdogAiSlEnabled),
+            watchdogAiSlPoints: typeof data.watchdogAiSlPoints === "number" ? data.watchdogAiSlPoints : 10,
+            scalpingEnabled: Boolean(data.scalpingEnabled),
+            scalpingMinHealthyBody: typeof data.scalpingMinHealthyBody === "number" ? data.scalpingMinHealthyBody : 10,
+            scalpingTargetPoints: typeof data.scalpingTargetPoints === "number" ? data.scalpingTargetPoints : 6,
+            scalpingTargetBuffer: typeof data.scalpingTargetBuffer === "number" ? data.scalpingTargetBuffer : 3,
+            scalpingSymbols: data.scalpingSymbols && typeof data.scalpingSymbols === "object" ? data.scalpingSymbols : {},
+            liveReversalEnabled: typeof data.liveReversalEnabled === "boolean" ? data.liveReversalEnabled : true,
+            trendScalpEnabled: Boolean(data.trendScalpEnabled),
+            scalpingPremiumConfirmPct: typeof data.scalpingPremiumConfirmPct === "number" ? data.scalpingPremiumConfirmPct : 5,
+            trendScalpHoldSec: typeof data.trendScalpHoldSec === "number" ? data.trendScalpHoldSec : 10,
+          });
           watchdogLoadedRef.current = true;
         }
       })
@@ -431,7 +433,12 @@ export default function SettingsDesktop() {
           scalpingEnabled,
           scalpingMinHealthyBody,
           scalpingTargetPoints,
+          scalpingTargetBuffer,
           scalpingSymbols,
+          liveReversalEnabled,
+          trendScalpEnabled,
+          scalpingPremiumConfirmPct,
+          trendScalpHoldSec,
         }),
       }).catch((err) => console.error("Failed to save watchdog settings:", err));
     }, 400);
@@ -448,7 +455,12 @@ export default function SettingsDesktop() {
     scalpingEnabled,
     scalpingMinHealthyBody,
     scalpingTargetPoints,
+    scalpingTargetBuffer,
     scalpingSymbols,
+    liveReversalEnabled,
+    trendScalpEnabled,
+    scalpingPremiumConfirmPct,
+    trendScalpHoldSec,
   ]);
 
   // Test API key when it changes (or provider changes)
@@ -730,7 +742,7 @@ export default function SettingsDesktop() {
                     </div>
                     <button
                       type="button"
-                      onClick={() => setWatchdogEnabled(!watchdogEnabled)}
+                      onClick={() => updateWatchdogSettings({ watchdogEnabled: !watchdogEnabled })}
                       style={{
                         width: 44,
                         height: 24,
@@ -812,11 +824,9 @@ export default function SettingsDesktop() {
                                   disabled={!watchdogEnabled}
                                   onChange={(e) => {
                                     const val = Number(e.target.value) || 0;
-                                    setWatchdogCheckpoints((prev) => {
-                                      const updated = [...prev];
-                                      updated[idx] = { ...updated[idx], points: val };
-                                      return updated;
-                                    });
+                                    const updated = [...watchdogCheckpoints];
+                                    updated[idx] = { ...updated[idx], points: val };
+                                    updateWatchdogSettings({ watchdogCheckpoints: updated });
                                   }}
                                   className="w-16 h-8 px-2 border rounded text-center text-sm font-semibold focus:outline-none"
                                   style={{ background: "var(--theme-popup-field-bg)", color: "var(--theme-popup-text)", borderColor: "var(--theme-popup-field-border)" }}
@@ -839,11 +849,9 @@ export default function SettingsDesktop() {
                                   disabled={!watchdogEnabled}
                                   onChange={(e) => {
                                     const val = Number(e.target.value) || 0;
-                                    setWatchdogCheckpoints((prev) => {
-                                      const updated = [...prev];
-                                      updated[idx] = { ...updated[idx], breakBelow: val };
-                                      return updated;
-                                    });
+                                    const updated = [...watchdogCheckpoints];
+                                    updated[idx] = { ...updated[idx], breakBelow: val };
+                                    updateWatchdogSettings({ watchdogCheckpoints: updated });
                                   }}
                                   className="w-16 h-8 px-2 border rounded text-center text-sm font-semibold focus:outline-none"
                                   style={{ background: "var(--theme-popup-field-bg)", color: "var(--theme-popup-text)", borderColor: "var(--theme-popup-field-border)" }}
@@ -855,11 +863,9 @@ export default function SettingsDesktop() {
                                 disabled={!watchdogEnabled}
                                 title="Trail: once armed, the floor follows the peak — exits after giving back (checkpoint − break) pts from the high"
                                 onClick={() => {
-                                  setWatchdogCheckpoints((prev) => {
-                                    const updated = [...prev];
-                                    updated[idx] = { ...updated[idx], trailing: !cp.trailing };
-                                    return updated;
-                                  });
+                                  const updated = [...watchdogCheckpoints];
+                                  updated[idx] = { ...updated[idx], trailing: !cp.trailing };
+                                  updateWatchdogSettings({ watchdogCheckpoints: updated });
                                 }}
                                 style={{
                                   height: 24,
@@ -905,7 +911,7 @@ export default function SettingsDesktop() {
                                 max={999}
                                 value={watchdogSlPoints}
                                 disabled={!watchdogEnabled}
-                                onChange={(e) => setWatchdogSlPoints(Math.max(0, Number(e.target.value) || 0))}
+                                onChange={(e) => updateWatchdogSettings({ watchdogSlPoints: Math.max(0, Number(e.target.value) || 0) })}
                                 className="w-16 h-8 px-2 border rounded text-center text-sm font-semibold focus:outline-none"
                                 style={{ background: "var(--theme-popup-field-bg)", color: "var(--theme-popup-text)", borderColor: "var(--theme-popup-field-border)" }}
                               />
@@ -918,7 +924,7 @@ export default function SettingsDesktop() {
                               type="checkbox"
                               checked={watchdogSlEnabled}
                               disabled={!watchdogEnabled}
-                              onChange={(e) => setWatchdogSlEnabled(e.target.checked)}
+                              onChange={(e) => updateWatchdogSettings({ watchdogSlEnabled: e.target.checked })}
                               className="h-4 w-4 accent-rose-500 cursor-pointer rounded"
                             />
                             <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
@@ -932,7 +938,9 @@ export default function SettingsDesktop() {
                         </div>
                       </div>
 
-                      <div className="flex items-baseline gap-2 mb-4 mt-6">
+                      <div className="mt-6 mb-4" style={{ borderTop: "1px solid var(--theme-popup-field-border)" }} />
+
+                      <div className="flex items-baseline gap-2 mb-4">
                         <span className="text-xs font-bold uppercase tracking-wider" style={{ color: "var(--theme-popup-text)" }}>SL Watch — AI Buffered Trigger</span>
                         <span className="text-[11px]" style={{ color: "var(--theme-popup-label)" }}>Drop guard for BUYs fired from the AI buffer</span>
                       </div>
@@ -951,7 +959,7 @@ export default function SettingsDesktop() {
                                 max={999}
                                 value={watchdogAiSlPoints}
                                 disabled={!watchdogEnabled}
-                                onChange={(e) => setWatchdogAiSlPoints(Math.max(0, Number(e.target.value) || 0))}
+                                onChange={(e) => updateWatchdogSettings({ watchdogAiSlPoints: Math.max(0, Number(e.target.value) || 0) })}
                                 className="w-16 h-8 px-2 border rounded text-center text-sm font-semibold focus:outline-none"
                                 style={{ background: "var(--theme-popup-field-bg)", color: "var(--theme-popup-text)", borderColor: "var(--theme-popup-field-border)" }}
                               />
@@ -964,7 +972,7 @@ export default function SettingsDesktop() {
                               type="checkbox"
                               checked={watchdogAiSlEnabled}
                               disabled={!watchdogEnabled}
-                              onChange={(e) => setWatchdogAiSlEnabled(e.target.checked)}
+                              onChange={(e) => updateWatchdogSettings({ watchdogAiSlEnabled: e.target.checked })}
                               className="h-4 w-4 accent-rose-500 cursor-pointer rounded"
                             />
                             <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
@@ -978,20 +986,10 @@ export default function SettingsDesktop() {
                         </div>
                       </div>
 
+                      <div className="mt-6 mb-0" style={{ borderTop: "1px solid var(--theme-popup-field-border)" }} />
+
                       {/* Scalping Area */}
-                      <ScalpingWatchdogSection
-                        disabled={!watchdogEnabled}
-                        scalpingEnabled={scalpingEnabled}
-                        onToggleScalping={setScalpingEnabled}
-                        scalpingMinHealthyBody={scalpingMinHealthyBody}
-                        onChangeMinHealthyBody={setScalpingMinHealthyBody}
-                        scalpingTargetPoints={scalpingTargetPoints}
-                        onChangeTargetPoints={setScalpingTargetPoints}
-                        scalpingSymbols={scalpingSymbols}
-                        onToggleSymbol={(sym, enabled) => {
-                          setScalpingSymbols((prev) => ({ ...prev, [sym]: enabled }));
-                        }}
-                      />
+                      <ScalpingWatchdogSection disabled={!watchdogEnabled} />
                     </>
                   )}
                   </>

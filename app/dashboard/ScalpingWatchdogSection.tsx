@@ -2,7 +2,9 @@
 
 import React, { useEffect, useRef, useState, useMemo } from "react";
 import { useTradeStore } from "../store/TradeStore";
+import { useSharedWatchdogSettings } from "@/lib/useSharedWatchdogSettings";
 import { getPrices } from "@/lib/getPrices";
+import { sortSymbolsByPairs } from "@/lib/symbol-sort";
 import { CandleData, toChartTime, isValidCandle } from "@/lib/strategy-chart";
 
 const API_BASE_URL = process.env.NEXT_PUBLIC_API_BASE_URL || "http://localhost:2000";
@@ -14,14 +16,6 @@ const NIFTY50_REST_URL =
 interface ScalpingWatchdogSectionProps {
   disabled?: boolean;
   isMobile?: boolean;
-  scalpingEnabled: boolean;
-  onToggleScalping: (val: boolean) => void;
-  scalpingMinHealthyBody: number;
-  onChangeMinHealthyBody: (val: number) => void;
-  scalpingTargetPoints: number;
-  onChangeTargetPoints: (val: number) => void;
-  scalpingSymbols: Record<string, boolean>;
-  onToggleSymbol: (symbol: string, enabled: boolean) => void;
 }
 
 interface SymbolCandleState {
@@ -42,16 +36,43 @@ interface SymbolCandleState {
 export default function ScalpingWatchdogSection({
   disabled = false,
   isMobile = false,
-  scalpingEnabled,
-  onToggleScalping,
-  scalpingMinHealthyBody,
-  onChangeMinHealthyBody,
-  scalpingTargetPoints,
-  onChangeTargetPoints,
-  scalpingSymbols,
-  onToggleSymbol,
 }: ScalpingWatchdogSectionProps) {
-  const { waitingTrades } = useTradeStore();
+  const { settings: scalpSettings, updateSettings: updateScalpSettings } = useSharedWatchdogSettings();
+  const scalpingEnabled = scalpSettings.scalpingEnabled;
+  const scalpingMinHealthyBody = scalpSettings.scalpingMinHealthyBody;
+  const scalpingTargetPoints = scalpSettings.scalpingTargetPoints;
+  const scalpingTargetBuffer = scalpSettings.scalpingTargetBuffer;
+  const scalpingSymbols = scalpSettings.scalpingSymbols;
+  const liveReversalEnabled = scalpSettings.liveReversalEnabled;
+  const trendScalpEnabled = scalpSettings.trendScalpEnabled;
+  const scalpingPremiumConfirmPct = scalpSettings.scalpingPremiumConfirmPct;
+  const trendScalpHoldSec = scalpSettings.trendScalpHoldSec;
+
+  const onToggleScalping = (val: boolean) => updateScalpSettings({ scalpingEnabled: val });
+  const onChangeMinHealthyBody = (val: number) => updateScalpSettings({ scalpingMinHealthyBody: val });
+  const onChangeTargetPoints = (val: number) => updateScalpSettings({ scalpingTargetPoints: val });
+  const onChangeTargetBuffer = (val: number) => updateScalpSettings({ scalpingTargetBuffer: val });
+  const onToggleLiveReversal = (val: boolean) => updateScalpSettings({ liveReversalEnabled: val });
+  const onToggleTrendScalp = (val: boolean) => updateScalpSettings({ trendScalpEnabled: val });
+  const onChangePremiumConfirmPct = (val: number) => updateScalpSettings({ scalpingPremiumConfirmPct: val });
+  const onChangeTrendHoldSec = (val: number) => updateScalpSettings({ trendScalpHoldSec: val });
+  const onToggleSymbol = (symbol: string, enabled: boolean) => {
+    updateScalpSettings({
+      scalpingSymbols: { ...scalpingSymbols, [symbol]: enabled },
+    });
+  };
+  const { waitingTrades, activeTrades } = useTradeStore();
+  // Same eligibility as the engine: waiting trades + active trades not in position
+  const scalpTrades = useMemo(
+    () => [
+      ...waitingTrades.map((t) => ({ symbol: t.symbol, label: "WAITING" as const })),
+      ...activeTrades
+        .filter((t) => t.status === "ACTIVE" && !waitingTrades.some((w) => w.symbol === t.symbol))
+        .map((t) => ({ symbol: t.symbol, label: t.inPosition ? ("IN POSITION" as const) : ("ACTIVE" as const) })),
+    ],
+    [waitingTrades, activeTrades],
+  );
+  const scalpSymbolsKey = scalpTrades.map((t) => t.symbol).join(",");
 
   // Nifty 50 candle state
   const [niftyPrevCandle, setNiftyPrevCandle] = useState<{
@@ -239,10 +260,10 @@ export default function ScalpingWatchdogSection({
 
   // ── 3. Symbol Live Price Polling & Candle Tracking ──
   useEffect(() => {
-    if (waitingTrades.length === 0) return;
+    if (!scalpSymbolsKey) return;
 
     let disposed = false;
-    const symbols = waitingTrades.map((t) => t.symbol);
+    const symbols = scalpSymbolsKey.split(",");
 
     const pollPrices = async () => {
       if (disposed) return;
@@ -297,11 +318,11 @@ export default function ScalpingWatchdogSection({
       disposed = true;
       clearInterval(interval);
     };
-  }, [waitingTrades]);
+  }, [scalpSymbolsKey]);
 
-  // Clean up removed waiting trades from state
+  // Clean up removed trades from state
   useEffect(() => {
-    const activeWaiting = new Set(waitingTrades.map((t) => t.symbol));
+    const activeWaiting = new Set(scalpSymbolsKey ? scalpSymbolsKey.split(",") : []);
     setSymbolCandles((prev) => {
       let changed = false;
       const next: Record<string, SymbolCandleState> = {};
@@ -314,7 +335,7 @@ export default function ScalpingWatchdogSection({
       }
       return changed ? next : prev;
     });
-  }, [waitingTrades]);
+  }, [scalpSymbolsKey]);
 
   return (
     <div className="flex flex-col gap-3">
@@ -325,7 +346,7 @@ export default function ScalpingWatchdogSection({
             Scalping Watchdog
           </span>
           <span className="text-[11px]" style={{ color: "var(--theme-popup-label)" }}>
-            Live reversal scalping engine on NIFTY 50 feed
+            Option scalping strategies on live feeds
           </span>
         </div>
 
@@ -357,18 +378,21 @@ export default function ScalpingWatchdogSection({
         </label>
       </div>
 
-      {/* ── Scalping Parameters Card ── */}
+      {/* ── Shared Scalp Settings — apply to every strategy below ── */}
       <div
-        className="p-3 rounded-lg border space-y-3"
+        className="p-2.5 rounded-lg border flex flex-wrap items-center justify-between gap-3"
         style={{
-          background: "var(--theme-popup-bg)",
+          background: "var(--theme-popup-field-bg)",
           borderColor: "var(--theme-popup-field-border)",
         }}
       >
-        <div className="flex flex-wrap items-center justify-between gap-3">
+        <span className="text-[10px] font-bold uppercase tracking-wider" style={{ color: "var(--theme-popup-label)" }}>
+          Shared
+        </span>
+        <div className="flex flex-wrap items-center gap-4">
           {/* Min Healthy Body */}
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)", minWidth: "120px" }}>
+            <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
               Min Healthy Body:
             </span>
             <div className="flex items-center gap-1">
@@ -381,7 +405,7 @@ export default function ScalpingWatchdogSection({
                 onChange={(e) => onChangeMinHealthyBody(Math.max(1, Number(e.target.value) || 10))}
                 className="w-16 h-7 px-2 border rounded text-center text-xs font-semibold focus:outline-none"
                 style={{
-                  background: "var(--theme-popup-field-bg)",
+                  background: "var(--theme-popup-bg)",
                   color: "var(--theme-popup-text)",
                   borderColor: "var(--theme-popup-field-border)",
                 }}
@@ -394,8 +418,8 @@ export default function ScalpingWatchdogSection({
 
           {/* Min Target */}
           <div className="flex items-center gap-2">
-            <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)", minWidth: "90px" }}>
-              Min Target:
+            <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
+              Min Tgt:
             </span>
             <div className="flex items-center gap-1">
               <input
@@ -407,7 +431,7 @@ export default function ScalpingWatchdogSection({
                 onChange={(e) => onChangeTargetPoints(Math.max(1, Number(e.target.value) || 6))}
                 className="w-16 h-7 px-2 border rounded text-center text-xs font-semibold focus:outline-none"
                 style={{
-                  background: "var(--theme-popup-field-bg)",
+                  background: "var(--theme-popup-bg)",
                   color: "var(--theme-popup-text)",
                   borderColor: "var(--theme-popup-field-border)",
                 }}
@@ -417,20 +441,222 @@ export default function ScalpingWatchdogSection({
               </span>
             </div>
           </div>
-        </div>
 
-        <div className="text-[11px] pt-2 border-t border-white/5 space-y-1" style={{ color: "var(--theme-popup-label)" }}>
+          {/* Target Buffer */}
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
+              Buffer:
+            </span>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                min={0}
+                max={999}
+                value={scalpingTargetBuffer}
+                disabled={disabled || !scalpingEnabled}
+                onChange={(e) => onChangeTargetBuffer(Math.max(0, Number(e.target.value) || 0))}
+                className="w-16 h-7 px-2 border rounded text-center text-xs font-semibold focus:outline-none"
+                style={{
+                  background: "var(--theme-popup-bg)",
+                  color: "var(--theme-popup-text)",
+                  borderColor: "var(--theme-popup-field-border)",
+                }}
+              />
+              <span className="text-[11px] font-medium" style={{ color: "var(--theme-popup-label)" }}>
+                pts
+              </span>
+            </div>
+          </div>
+
+          {/* Premium Confirm % */}
+          <div className="flex items-center gap-2">
+            <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
+              Premium +:
+            </span>
+            <div className="flex items-center gap-1">
+              <input
+                type="number"
+                min={0}
+                max={100}
+                value={scalpingPremiumConfirmPct}
+                disabled={disabled || !scalpingEnabled}
+                onChange={(e) => onChangePremiumConfirmPct(Math.max(0, Number(e.target.value) || 5))}
+                className="w-16 h-7 px-2 border rounded text-center text-xs font-semibold focus:outline-none"
+                style={{
+                  background: "var(--theme-popup-bg)",
+                  color: "var(--theme-popup-text)",
+                  borderColor: "var(--theme-popup-field-border)",
+                }}
+              />
+              <span className="text-[11px] font-medium" style={{ color: "var(--theme-popup-label)" }}>
+                %
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* ── Strategy: Live Reversal ── */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-emerald-400">
+            Live Reversal
+          </span>
+          <span className="text-[10px]" style={{ color: "var(--theme-popup-label)" }}>
+            Previous-candle reversal on NIFTY 50 1-min feed
+          </span>
+        </div>
+        <label className="flex items-center gap-2 cursor-pointer select-none">
+          <span className="text-[10px] font-semibold" style={{ color: liveReversalEnabled ? "#10b981" : "var(--theme-popup-label)" }}>
+            {liveReversalEnabled ? "On" : "Off"}
+          </span>
+          <button
+            type="button"
+            disabled={disabled || !scalpingEnabled}
+            onClick={() => onToggleLiveReversal(!liveReversalEnabled)}
+            className="w-8 h-4 rounded-full p-0.5 transition-colors relative"
+            style={{
+              background: liveReversalEnabled
+                ? "var(--theme-toggle-on, #10b981)"
+                : "var(--theme-toggle-off, var(--theme-popup-field-border))",
+              cursor: disabled || !scalpingEnabled ? "not-allowed" : "pointer",
+              opacity: disabled || !scalpingEnabled ? 0.5 : 1,
+            }}
+          >
+            <div
+              className="w-3 h-3 rounded-full bg-white transition-transform"
+              style={{
+                transform: liveReversalEnabled ? "translateX(16px)" : "translateX(0px)",
+              }}
+            />
+          </button>
+        </label>
+      </div>
+
+      <div
+        className="flex flex-col gap-3 pl-3 border-l-2"
+        style={{ borderColor: "rgba(16,185,129,0.25)" }}
+      >
+      {/* ── Scalping Parameters Card ── */}
+      <div
+        className="p-3 rounded-lg border space-y-3"
+        style={{
+          background: "var(--theme-popup-bg)",
+          borderColor: "var(--theme-popup-field-border)",
+        }}
+      >
+        <div className="text-[11px] space-y-1" style={{ color: "var(--theme-popup-label)" }}>
           <div>
-            Watches live NIFTY 50 1-min candles for reversals after healthy candles (&ge; {scalpingMinHealthyBody} pts body). Reversal must cross above previous Open (for CE) or below previous Open (for PE).
+            Watches live NIFTY 50 1-min candles for reversals after healthy candles (&ge; {scalpingMinHealthyBody} pts body). Three criteria &mdash; any triggers:
           </div>
           <div>
-            &bull; <span className="font-semibold text-emerald-400">20s–30s Watching Period (+50% Sustained):</span> Watches the entire 10 seconds (20s to 30s) to verify price holds at or above +50% extra height without dipping below. After 30s, if sustained or higher &mdash; triggers BUY.
+            &bull; <span className="font-semibold text-emerald-400">A) Same-candle reversal:</span> live candle crosses the previous opposite candle&apos;s open, then either <span className="font-semibold text-emerald-400">First 5–20s (2&times; Burst)</span> reaching double the previous candle&apos;s height, or <span className="font-semibold text-emerald-400">20s–30s Watching (+50% Sustained)</span> holding at or above +50% extra height through the whole window.
           </div>
           <div>
-            &bull; <span className="font-semibold text-emerald-400">First 5–15s (2&times; Burst):</span> Quick violent breakout reaching double the previous candle&apos;s height immediately.
+            &bull; <span className="font-semibold text-emerald-400">B) Engulfing reversal:</span> red base candle &rarr; small middle candle (reversal signal) &rarr; the live engulfing candle reaches body &ge; 1.25&times; base body and covers the base open within its first 30s, then sustains that height for {trendScalpHoldSec}s &rarr; BUY CE mid-candle (premium must confirm; armed till candle end). Mirrored for PE.
           </div>
           <div>
-            &bull; <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>Verification:</span> Backtracks live option ticks to confirm option price is actively increasing before triggering. Target: <span className="font-bold text-emerald-400">{scalpingTargetPoints} pts</span>.
+            &bull; <span className="font-semibold text-emerald-400">C) Engulfing reversal extended:</span> same as B, but with 2&ndash;5 small middle candles between base and engulfing candle. Each middle body &lt; {scalpingMinHealthyBody} pts or &le; 60% of base body, and must stay below the red base open (wicks allowed). Mirrored for PE (stay above green base open).
+          </div>
+          <div>
+            &bull; <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>Verification:</span> Option premium must be +{scalpingPremiumConfirmPct}% above its price at the previous candle&apos;s close, plus a 2-tick backtrack on live option LTP. Min Target (live LTP): arms at <span className="font-bold text-emerald-400">+{scalpingTargetPoints + scalpingTargetBuffer} pts</span>, exits if it falls back to <span className="font-bold text-emerald-400">+{scalpingTargetPoints} pts</span>.
+          </div>
+        </div>
+      </div>
+      </div>
+
+      {/* ── Strategy: Trend Following ── */}
+      <div className="flex items-center justify-between gap-2">
+        <div className="flex items-baseline gap-2">
+          <span className="text-[11px] font-bold uppercase tracking-wider text-violet-400">
+            Trend Following
+          </span>
+          <span className="text-[10px]" style={{ color: "var(--theme-popup-label)" }}>
+            EMA pullback continuation on NIFTY 50 1-min feed
+          </span>
+        </div>
+        <label className="flex items-center gap-2 cursor-pointer select-none">
+          <span className="text-[10px] font-semibold" style={{ color: trendScalpEnabled ? "#a78bfa" : "var(--theme-popup-label)" }}>
+            {trendScalpEnabled ? "On" : "Off"}
+          </span>
+          <button
+            type="button"
+            disabled={disabled || !scalpingEnabled}
+            onClick={() => onToggleTrendScalp(!trendScalpEnabled)}
+            className="w-8 h-4 rounded-full p-0.5 transition-colors relative"
+            style={{
+              background: trendScalpEnabled
+                ? "#8b5cf6"
+                : "var(--theme-toggle-off, var(--theme-popup-field-border))",
+              cursor: disabled || !scalpingEnabled ? "not-allowed" : "pointer",
+              opacity: disabled || !scalpingEnabled ? 0.5 : 1,
+            }}
+          >
+            <div
+              className="w-3 h-3 rounded-full bg-white transition-transform"
+              style={{
+                transform: trendScalpEnabled ? "translateX(16px)" : "translateX(0px)",
+              }}
+            />
+          </button>
+        </label>
+      </div>
+
+      <div
+        className="flex flex-col gap-3 pl-3 border-l-2"
+        style={{ borderColor: "rgba(139,92,246,0.3)" }}
+      >
+        <div
+          className="p-3 rounded-lg border space-y-3"
+          style={{
+            background: "var(--theme-popup-bg)",
+            borderColor: "var(--theme-popup-field-border)",
+          }}
+        >
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            {/* Hold Seconds */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)", minWidth: "90px" }}>
+                Hold:
+              </span>
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min={1}
+                  max={60}
+                  value={trendScalpHoldSec}
+                  disabled={disabled || !scalpingEnabled || !trendScalpEnabled}
+                  onChange={(e) => onChangeTrendHoldSec(Math.max(1, Math.round(Number(e.target.value) || 10)))}
+                  className="w-16 h-7 px-2 border rounded text-center text-xs font-semibold focus:outline-none"
+                  style={{
+                    background: "var(--theme-popup-field-bg)",
+                    color: "var(--theme-popup-text)",
+                    borderColor: "var(--theme-popup-field-border)",
+                  }}
+                />
+                <span className="text-[11px] font-medium" style={{ color: "var(--theme-popup-label)" }}>
+                  sec
+                </span>
+              </div>
+            </div>
+          </div>
+
+          <div className="text-[11px] pt-2 border-t border-white/5 space-y-1" style={{ color: "var(--theme-popup-label)" }}>
+            <div>
+              Buys the resumption of an established NIFTY trend after a failed pullback. All logic on real NIFTY candles (EMA10 / EMA30).
+            </div>
+            <div>
+              &bull; <span className="font-semibold text-violet-400">Trend Gate:</span> EMA10 above EMA30 &rarr; CE only. EMA10 below EMA30 &rarr; PE only.
+            </div>
+            <div>
+              &bull; <span className="font-semibold text-violet-400">Setup:</span> Counter-trend candle (&ge; {scalpingMinHealthyBody} pts body) arms its extreme &mdash; red candle&apos;s high (CE) / green candle&apos;s low (PE).
+            </div>
+            <div>
+              &bull; <span className="font-semibold text-violet-400">Trigger:</span> Price breaks the level between 5s&ndash;45s of the live candle and holds {trendScalpHoldSec}s &rarr; BUY. Body touching EMA30 cancels the setup (wick pokes allowed).
+            </div>
+            <div>
+              &bull; <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>Verification:</span> Option premium must be +{scalpingPremiumConfirmPct}% above its price at the setup candle&apos;s close. Same Min Tgt + Buffer exit as Live Reversal.
+            </div>
           </div>
         </div>
       </div>
@@ -487,18 +713,18 @@ export default function ScalpingWatchdogSection({
         </div>
       </div>
 
-      {/* ── Waiting Symbols Scalping List ── */}
+      {/* ── Waiting + Active Symbols Scalping List ── */}
       <div className="flex flex-col gap-2 mt-1">
         <div className="flex items-center justify-between">
           <span className="text-xs font-semibold" style={{ color: "var(--theme-popup-text)" }}>
-            Waiting Symbols ({waitingTrades.length})
+            Symbols ({scalpTrades.length})
           </span>
           <span className="text-[10px]" style={{ color: "var(--theme-popup-label)" }}>
             Select symbols to include in scalping
           </span>
         </div>
 
-        {waitingTrades.length === 0 ? (
+        {scalpTrades.length === 0 ? (
           <div
             className="p-4 rounded-lg border text-center text-xs"
             style={{
@@ -507,11 +733,11 @@ export default function ScalpingWatchdogSection({
               color: "var(--theme-popup-label)",
             }}
           >
-            No waiting trades active. Add CE or PE symbols to Waiting Trades to enable scalping.
+            No waiting or active (not in position) trades. Add CE or PE symbols to enable scalping.
           </div>
         ) : (
           <div className="flex flex-col gap-2">
-            {waitingTrades.map((t) => {
+            {sortSymbolsByPairs(scalpTrades, (t) => t.symbol).map((t) => {
               const isCE = t.symbol.endsWith("CE");
               const isPE = t.symbol.endsWith("PE");
               const isChecked = scalpingSymbols[t.symbol] ?? true; // default true if not set
@@ -552,8 +778,11 @@ export default function ScalpingWatchdogSection({
                         >
                           {isCE ? "CE" : isPE ? "PE" : "SYM"}
                         </span>
-                        <span className="text-[10px] px-1 rounded bg-white/5 font-mono" style={{ color: "var(--theme-popup-label)" }}>
-                          WAITING
+                        <span
+                          className={`text-[10px] px-1 rounded font-mono ${t.label === "ACTIVE" ? "bg-blue-500/15 text-blue-400" : t.label === "IN POSITION" ? "bg-amber-500/15 text-amber-400" : "bg-white/5"}`}
+                          style={t.label === "WAITING" ? { color: "var(--theme-popup-label)" } : undefined}
+                        >
+                          {t.label}
                         </span>
                       </div>
                     </div>
