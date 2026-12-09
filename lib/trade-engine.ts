@@ -700,6 +700,12 @@ export interface WatchdogSettings {
   scalpingPremiumConfirmPct?: number;
   trendScalpPremiumPct?: number;
   trendScalpHoldSec?: number;
+  liveReversalMinHealthyBody?: number;
+  liveReversalSlPoints?: number;
+  liveReversalSlHoldSec?: number;
+  trendScalpMinHealthyBody?: number;
+  trendScalpSlPoints?: number;
+  trendScalpSlHoldSec?: number;
 }
 
 const DEFAULT_WATCHDOG_CHECKPOINTS: WatchdogCheckpoint[] = [
@@ -730,6 +736,16 @@ let liveReversalEnabled = true;
 let trendScalpEnabled = false;
 let scalpingPremiumConfirmPct = 5;
 let trendScalpHoldSec = 10;
+let liveReversalMinHealthyBody = 10;
+let liveReversalSlPoints = 8;
+let liveReversalSlHoldSec = 10;
+let trendScalpMinHealthyBody = 10;
+let trendScalpSlPoints = 8;
+let trendScalpSlHoldSec = 10;
+
+// Per-position scalp SL hold tracking — positionKey → ms timestamp of when
+// LTP first went to/below the scalp SL level. Resets whenever price recovers.
+const scalpSlHoldStart: Record<string, number> = {};
 
 // Symbols whose active position was filled via an AI buffer fire — value is the fill time (epoch ms).
 // The AI-buffer SL watch arms only for the entry candle + next candle, then self-expires.
@@ -753,6 +769,12 @@ export function getWatchdogSettings(): WatchdogSettings {
     scalpingPremiumConfirmPct,
     trendScalpPremiumPct: scalpingPremiumConfirmPct,
     trendScalpHoldSec,
+    liveReversalMinHealthyBody,
+    liveReversalSlPoints,
+    liveReversalSlHoldSec,
+    trendScalpMinHealthyBody,
+    trendScalpSlPoints,
+    trendScalpSlHoldSec,
   };
 }
 
@@ -801,6 +823,24 @@ export function setWatchdogSettings(settings: Partial<WatchdogSettings>) {
   }
   if (typeof settings.trendScalpHoldSec === "number" && Number.isFinite(settings.trendScalpHoldSec)) {
     trendScalpHoldSec = Math.max(1, Math.round(settings.trendScalpHoldSec));
+  }
+  if (typeof settings.liveReversalMinHealthyBody === "number" && Number.isFinite(settings.liveReversalMinHealthyBody)) {
+    liveReversalMinHealthyBody = Math.max(1, settings.liveReversalMinHealthyBody);
+  }
+  if (typeof settings.liveReversalSlPoints === "number" && Number.isFinite(settings.liveReversalSlPoints)) {
+    liveReversalSlPoints = Math.max(0, settings.liveReversalSlPoints);
+  }
+  if (typeof settings.liveReversalSlHoldSec === "number" && Number.isFinite(settings.liveReversalSlHoldSec)) {
+    liveReversalSlHoldSec = Math.max(1, Math.round(settings.liveReversalSlHoldSec));
+  }
+  if (typeof settings.trendScalpMinHealthyBody === "number" && Number.isFinite(settings.trendScalpMinHealthyBody)) {
+    trendScalpMinHealthyBody = Math.max(1, settings.trendScalpMinHealthyBody);
+  }
+  if (typeof settings.trendScalpSlPoints === "number" && Number.isFinite(settings.trendScalpSlPoints)) {
+    trendScalpSlPoints = Math.max(0, settings.trendScalpSlPoints);
+  }
+  if (typeof settings.trendScalpSlHoldSec === "number" && Number.isFinite(settings.trendScalpSlHoldSec)) {
+    trendScalpSlHoldSec = Math.max(1, Math.round(settings.trendScalpSlHoldSec));
   }
   if (Array.isArray(settings.watchdogCheckpoints)) {
     watchdogCheckpoints = settings.watchdogCheckpoints.slice(0, DEFAULT_WATCHDOG_CHECKPOINTS.length).map((cp, idx) => ({
@@ -1165,6 +1205,12 @@ function loadState() {
       if (typeof data.trendScalpPremiumPct === "number" && Number.isFinite(data.trendScalpPremiumPct)) scalpingPremiumConfirmPct = Math.max(0, data.trendScalpPremiumPct);
       if (typeof data.scalpingPremiumConfirmPct === "number" && Number.isFinite(data.scalpingPremiumConfirmPct)) scalpingPremiumConfirmPct = Math.max(0, data.scalpingPremiumConfirmPct);
       if (typeof data.trendScalpHoldSec === "number" && Number.isFinite(data.trendScalpHoldSec)) trendScalpHoldSec = Math.max(1, Math.round(data.trendScalpHoldSec));
+      liveReversalMinHealthyBody = typeof data.liveReversalMinHealthyBody === "number" && Number.isFinite(data.liveReversalMinHealthyBody) ? Math.max(1, data.liveReversalMinHealthyBody) : scalpingMinHealthyBody;
+      if (typeof data.liveReversalSlPoints === "number" && Number.isFinite(data.liveReversalSlPoints)) liveReversalSlPoints = Math.max(0, data.liveReversalSlPoints);
+      if (typeof data.liveReversalSlHoldSec === "number" && Number.isFinite(data.liveReversalSlHoldSec)) liveReversalSlHoldSec = Math.max(1, Math.round(data.liveReversalSlHoldSec));
+      trendScalpMinHealthyBody = typeof data.trendScalpMinHealthyBody === "number" && Number.isFinite(data.trendScalpMinHealthyBody) ? Math.max(1, data.trendScalpMinHealthyBody) : scalpingMinHealthyBody;
+      if (typeof data.trendScalpSlPoints === "number" && Number.isFinite(data.trendScalpSlPoints)) trendScalpSlPoints = Math.max(0, data.trendScalpSlPoints);
+      if (typeof data.trendScalpSlHoldSec === "number" && Number.isFinite(data.trendScalpSlHoldSec)) trendScalpSlHoldSec = Math.max(1, Math.round(data.trendScalpSlHoldSec));
       if (Array.isArray(data.watchdogCheckpoints)) {
         watchdogCheckpoints = data.watchdogCheckpoints.slice(0, DEFAULT_WATCHDOG_CHECKPOINTS.length).map((cp: { points?: unknown; breakBelow?: unknown; trailing?: unknown }, idx: number) => ({
           points: typeof cp.points === "number" ? cp.points : (DEFAULT_WATCHDOG_CHECKPOINTS[idx]?.points ?? 0),
@@ -1270,6 +1316,12 @@ function persistState() {
       trendScalpEnabled,
       scalpingPremiumConfirmPct,
       trendScalpHoldSec,
+      liveReversalMinHealthyBody,
+      liveReversalSlPoints,
+      liveReversalSlHoldSec,
+      trendScalpMinHealthyBody,
+      trendScalpSlPoints,
+      trendScalpSlHoldSec,
       niftySignalBinding,
       symbolsWithFirstSignal: [...symbolsWithFirstSignal],
       symbolHistoryStatus,
@@ -1360,6 +1412,14 @@ function cleanupStaleState() {
   for (const key of trailingArmedPositions) {
 
     if (!validPositionKeys.has(key)) trailingArmedPositions.delete(key);
+
+  }
+
+
+
+  for (const key of Object.keys(scalpSlHoldStart)) {
+
+    if (!validPositionKeys.has(key)) delete scalpSlHoldStart[key];
 
   }
 
@@ -1649,6 +1709,7 @@ function activateWaitingTrade(symbol: string, entryPrice: string, logLine: strin
   triggeredPositions.delete(newPositionKey);
   armedPositions.delete(newPositionKey);
   trailingArmedPositions.delete(newPositionKey);
+  delete scalpSlHoldStart[newPositionKey];
 
 
 
@@ -2531,6 +2592,7 @@ function updateActiveTradeBuy(symbol: string, entryPrice: string, logLine: strin
   triggeredPositions.delete(newPositionKey);
   armedPositions.delete(newPositionKey);
   trailingArmedPositions.delete(newPositionKey);
+  delete scalpSlHoldStart[newPositionKey];
 
 
 
@@ -4181,6 +4243,14 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
 
     const positionKey = `${trade.symbol}-${trade.entryPrice}`;
 
+    // ── Scalp SL config — dedicated hold-based stop for scalp positions.
+    // When configured (>0) it replaces the trade's card SL/trailing SL:
+    // LTP must stay at/below the level for the hold window before exiting.
+    const scalpSlPts = trade.scalpKind === "trend" ? trendScalpSlPoints : trade.scalpKind === "reversal" ? liveReversalSlPoints : 0;
+    const scalpSlHold = trade.scalpKind === "trend" ? trendScalpSlHoldSec : liveReversalSlHoldSec;
+    const scalpSlOn = trade.scalpKind !== undefined && scalpSlPts > 0;
+    const scalpSlLevel = scalpSlOn ? entry - scalpSlPts : 0;
+
 
 
 
@@ -4262,7 +4332,13 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
     // Log the SL floor once on activation — upward ratchet updates are
     // suppressed to avoid per-tick log spam. A level drop means a new
     // entry/cycle, so the fresh level is logged once again.
-    if (effectiveSLEnabled && (effectiveSL > 0 || (trade.stopLossPercentageEnabled && (trade.stopLossPercentage ?? 0) > 0))) {
+    if (scalpSlOn) {
+      const prevLogged = lastLoggedSlLevel[trade.symbol];
+      if (prevLogged === undefined || Math.abs(prevLogged - scalpSlLevel) > 0.01) {
+        addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND" : "REVERSAL"} SCALP SL set at ₹${scalpSlLevel.toFixed(2)} (${scalpSlPts} pts below ₹${entry.toFixed(2)} entry, exits after ${scalpSlHold}s hold) at ${currentTime}`);
+        lastLoggedSlLevel[trade.symbol] = scalpSlLevel;
+      }
+    } else if (effectiveSLEnabled && (effectiveSL > 0 || (trade.stopLossPercentageEnabled && (trade.stopLossPercentage ?? 0) > 0))) {
       const prevLogged = lastLoggedSlLevel[trade.symbol];
       if (prevLogged === undefined || trailedSLLevel < prevLogged - 0.01) {
         const pct = trade.stopLossPercentage ?? 0;
@@ -4386,7 +4462,7 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
       if (!trailingArmedPositions.has(positionKey)) {
         if (minTargetArmPrice >= activationLevel) {
           trailingArmedPositions.add(positionKey);
-          addLogToActive(trade.symbol, `${useReEntryMinTarget ? "ReEntry " : ""}Minimum target armed at ₹${minTargetArmPrice.toFixed(2)} (activation: ₹${activationLevel.toFixed(2)}) at ${currentTime}`);
+          addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}Minimum target armed at ₹${minTargetArmPrice.toFixed(2)} (activation: ₹${activationLevel.toFixed(2)}) at ${currentTime}`);
           persistState();
         }
       } else {
@@ -4466,8 +4542,27 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
       continue;
     }
 
-    // Stop loss hit (Standard or Trailed)
-    if (effectiveSLEnabled && effectiveSL > 0 && slPrice <= trailedSLLevel) {
+    // ── Scalp SL — hold-based: fires only when LTP stays at/below the level
+    // for the full hold window; a wick below resets nothing but doesn't exit.
+    if (scalpSlOn) {
+      if (ltp <= scalpSlLevel) {
+        const holdStart = scalpSlHoldStart[positionKey];
+        if (!holdStart) {
+          scalpSlHoldStart[positionKey] = Date.now();
+        } else if (Date.now() - holdStart >= scalpSlHold * 1000) {
+          triggeredPositions.add(positionKey);
+          trailingArmedPositions.delete(positionKey);
+          delete scalpSlHoldStart[positionKey];
+          completeCycleWithoutExit(trade.symbol, String(ltp), `${trade.scalpKind === "trend" ? "TREND" : "REVERSAL"} SCALP SL hit for ₹${ltp.toFixed(2)} (held ≥${scalpSlHold}s below SL ₹${scalpSlLevel.toFixed(2)}) at ${currentTime} (LTP)`);
+          continue;
+        }
+      } else {
+        delete scalpSlHoldStart[positionKey];
+      }
+    }
+
+    // Stop loss hit (Standard or Trailed) — skipped while a scalp SL is armed
+    if (!scalpSlOn && effectiveSLEnabled && effectiveSL > 0 && slPrice <= trailedSLLevel) {
       const slExit = slPrice <= trailedSLLevel ? slPrice : trailedSLLevel;
       triggeredPositions.add(positionKey);
       trailingArmedPositions.delete(positionKey);
@@ -4629,13 +4724,13 @@ function checkScalpingWatchdog(ltpMap: Record<string, number>) {
     const baseGreenBody = baseGreen ? baseGreen.close - baseGreen.open : 0;
     const middleCandleBody = Math.abs(prevCandle.close - prevCandle.open);
 
-    const middleIsSmallForCE = baseRed != null && (middleCandleBody < scalpingMinHealthyBody || middleCandleBody <= baseRedBody * 0.5);
-    const middleIsSmallForPE = baseGreen != null && (middleCandleBody < scalpingMinHealthyBody || middleCandleBody <= baseGreenBody * 0.5);
+    const middleIsSmallForCE = baseRed != null && (middleCandleBody < liveReversalMinHealthyBody || middleCandleBody <= baseRedBody * 0.5);
+    const middleIsSmallForPE = baseGreen != null && (middleCandleBody < liveReversalMinHealthyBody || middleCandleBody <= baseGreenBody * 0.5);
 
     // CE: live green reached ≥1.25× base body and covered the base open
     const engulfHeightCE =
       baseRed != null &&
-      baseRedBody >= scalpingMinHealthyBody &&
+      baseRedBody >= liveReversalMinHealthyBody &&
       middleIsSmallForCE &&
       niftyLtp - currentCandle.open >= 1.25 * baseRedBody &&
       niftyLtp > baseRed.open;
@@ -4683,7 +4778,7 @@ function checkScalpingWatchdog(ltpMap: Record<string, number>) {
     // PE: live red reached ≥1.25× base body and covered the base open
     const engulfHeightPE =
       baseGreen != null &&
-      baseGreenBody >= scalpingMinHealthyBody &&
+      baseGreenBody >= liveReversalMinHealthyBody &&
       middleIsSmallForPE &&
       currentCandle.open - niftyLtp >= 1.25 * baseGreenBody &&
       niftyLtp < baseGreen.open;
@@ -4741,11 +4836,11 @@ function checkScalpingWatchdog(ltpMap: Record<string, number>) {
       for (let k = 2; k <= 5 && n - 1 - k >= 0; k++) {
         const b = completedCandles[n - 1 - k];
         const body = side === "CE" ? b.open - b.close : b.close - b.open;
-        if (body < scalpingMinHealthyBody) continue;
+        if (body < liveReversalMinHealthyBody) continue;
         const middles = completedCandles.slice(n - k);
         const ok = middles.every((m) => {
           const mBody = Math.abs(m.close - m.open);
-          const small = mBody < scalpingMinHealthyBody || mBody <= body * 0.6;
+          const small = mBody < liveReversalMinHealthyBody || mBody <= body * 0.6;
           const onSide = side === "CE" ? Math.max(m.open, m.close) <= b.open : Math.min(m.open, m.close) >= b.open;
           return small && onSide;
         });
@@ -4817,7 +4912,7 @@ function checkScalpingWatchdog(ltpMap: Record<string, number>) {
 
   // Previous candle body height in Nifty points
   const prevBody = Math.abs(prevCandle.close - prevCandle.open);
-  if (prevBody < scalpingMinHealthyBody) return;
+  if (prevBody < liveReversalMinHealthyBody) return;
 
   // ── CE Scalp: Bullish Reversal after healthy RED candle ──
   const isRedToGreenReversal =
@@ -5022,7 +5117,7 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
     trendHoldStartPE = null;
 
     const setupBody = Math.abs(prevCandle.close - prevCandle.open);
-    if (setupBody >= scalpingMinHealthyBody) {
+    if (setupBody >= trendScalpMinHealthyBody) {
       if (bullAlign && prevCandle.close < prevCandle.open) {
         const baseline: Record<string, number> = {};
         for (const t of watchList) {
