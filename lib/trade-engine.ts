@@ -71,6 +71,16 @@ let lastTrendScalpCandleTime = ""; // one trend-scalp fire per candle
 let trendLiveLow = Infinity;       // live candle price extremes — combined with
 let trendLiveHigh = -Infinity;     // candle open they give the body edge for the EMA30 veto
 
+// ── Trend-jumping scalp state ──
+// Armed at candle close when the last 3 completed candles form a clean
+// directional run (same direction, monotonic closes, bodies clear of EMA30,
+// wicks smaller than bodies). Lives only for the immediately-following
+// candle — fires the moment LTP exceeds the 3-candle extreme.
+let jumpArmCE: TrendArm | null = null;
+let jumpArmPE: TrendArm | null = null;
+let lastJumpSeenCandleTime = "";   // candle rollover marker for setup eval
+let lastTrendJumpCandleTime = "";  // one jump fire per candle
+
 
 
 
@@ -433,7 +443,7 @@ type ActiveTrade = {
   watchdogMaxGain?: number;
   watchdogArmedCheckpoint?: number;
   isReEntryCycle?: boolean;
-  scalpKind?: "reversal" | "trend";
+  scalpKind?: "reversal" | "trend" | "jumping";
   reEntryExitPrice?: number;
   reEntrySellTime?: string;
   reEntryReason?: string;
@@ -706,6 +716,10 @@ export interface WatchdogSettings {
   trendScalpMinHealthyBody?: number;
   trendScalpSlPoints?: number;
   trendScalpSlHoldSec?: number;
+  trendJumpEnabled?: boolean;
+  trendJumpMinHealthyBody?: number;
+  trendJumpSlPoints?: number;
+  trendJumpSlHoldSec?: number;
   scalpingMinTargetHoldSec?: number;
 }
 
@@ -743,6 +757,10 @@ let liveReversalSlHoldSec = 10;
 let trendScalpMinHealthyBody = 10;
 let trendScalpSlPoints = 8;
 let trendScalpSlHoldSec = 10;
+let trendJumpEnabled = false;
+let trendJumpMinHealthyBody = 10;
+let trendJumpSlPoints = 8;
+let trendJumpSlHoldSec = 10;
 let scalpingMinTargetHoldSec = 10;
 
 // Per-position scalp SL hold tracking — positionKey → ms timestamp of when
@@ -781,6 +799,10 @@ export function getWatchdogSettings(): WatchdogSettings {
     trendScalpMinHealthyBody,
     trendScalpSlPoints,
     trendScalpSlHoldSec,
+    trendJumpEnabled,
+    trendJumpMinHealthyBody,
+    trendJumpSlPoints,
+    trendJumpSlHoldSec,
     scalpingMinTargetHoldSec,
   };
 }
@@ -848,6 +870,18 @@ export function setWatchdogSettings(settings: Partial<WatchdogSettings>) {
   }
   if (typeof settings.trendScalpSlHoldSec === "number" && Number.isFinite(settings.trendScalpSlHoldSec)) {
     trendScalpSlHoldSec = Math.max(1, Math.round(settings.trendScalpSlHoldSec));
+  }
+  if (typeof settings.trendJumpEnabled === "boolean") {
+    trendJumpEnabled = settings.trendJumpEnabled;
+  }
+  if (typeof settings.trendJumpMinHealthyBody === "number" && Number.isFinite(settings.trendJumpMinHealthyBody)) {
+    trendJumpMinHealthyBody = Math.max(1, settings.trendJumpMinHealthyBody);
+  }
+  if (typeof settings.trendJumpSlPoints === "number" && Number.isFinite(settings.trendJumpSlPoints)) {
+    trendJumpSlPoints = Math.max(0, settings.trendJumpSlPoints);
+  }
+  if (typeof settings.trendJumpSlHoldSec === "number" && Number.isFinite(settings.trendJumpSlHoldSec)) {
+    trendJumpSlHoldSec = Math.max(1, Math.round(settings.trendJumpSlHoldSec));
   }
   if (typeof settings.scalpingMinTargetHoldSec === "number" && Number.isFinite(settings.scalpingMinTargetHoldSec)) {
     scalpingMinTargetHoldSec = Math.max(1, Math.round(settings.scalpingMinTargetHoldSec));
@@ -1221,6 +1255,10 @@ function loadState() {
       trendScalpMinHealthyBody = typeof data.trendScalpMinHealthyBody === "number" && Number.isFinite(data.trendScalpMinHealthyBody) ? Math.max(1, data.trendScalpMinHealthyBody) : scalpingMinHealthyBody;
       if (typeof data.trendScalpSlPoints === "number" && Number.isFinite(data.trendScalpSlPoints)) trendScalpSlPoints = Math.max(0, data.trendScalpSlPoints);
       if (typeof data.trendScalpSlHoldSec === "number" && Number.isFinite(data.trendScalpSlHoldSec)) trendScalpSlHoldSec = Math.max(1, Math.round(data.trendScalpSlHoldSec));
+      if (typeof data.trendJumpEnabled === "boolean") trendJumpEnabled = data.trendJumpEnabled;
+      trendJumpMinHealthyBody = typeof data.trendJumpMinHealthyBody === "number" && Number.isFinite(data.trendJumpMinHealthyBody) ? Math.max(1, data.trendJumpMinHealthyBody) : scalpingMinHealthyBody;
+      if (typeof data.trendJumpSlPoints === "number" && Number.isFinite(data.trendJumpSlPoints)) trendJumpSlPoints = Math.max(0, data.trendJumpSlPoints);
+      if (typeof data.trendJumpSlHoldSec === "number" && Number.isFinite(data.trendJumpSlHoldSec)) trendJumpSlHoldSec = Math.max(1, Math.round(data.trendJumpSlHoldSec));
       if (typeof data.scalpingMinTargetHoldSec === "number" && Number.isFinite(data.scalpingMinTargetHoldSec)) scalpingMinTargetHoldSec = Math.max(1, Math.round(data.scalpingMinTargetHoldSec));
       if (Array.isArray(data.watchdogCheckpoints)) {
         watchdogCheckpoints = data.watchdogCheckpoints.slice(0, DEFAULT_WATCHDOG_CHECKPOINTS.length).map((cp: { points?: unknown; breakBelow?: unknown; trailing?: unknown }, idx: number) => ({
@@ -1333,6 +1371,10 @@ function persistState() {
       trendScalpMinHealthyBody,
       trendScalpSlPoints,
       trendScalpSlHoldSec,
+      trendJumpEnabled,
+      trendJumpMinHealthyBody,
+      trendJumpSlPoints,
+      trendJumpSlHoldSec,
       scalpingMinTargetHoldSec,
       niftySignalBinding,
       symbolsWithFirstSignal: [...symbolsWithFirstSignal],
@@ -1740,7 +1782,7 @@ function activateWaitingTrade(symbol: string, entryPrice: string, logLine: strin
 
   const isReEntry = logLine.includes("RE-ENTRY") || logLine.includes("REENTER");
   const isScalp = logLine.includes("SCALPING BUY");
-  const scalpKind: "reversal" | "trend" | undefined = logLine.includes("TREND SCALPING BUY") ? "trend" : isScalp ? "reversal" : undefined;
+  const scalpKind: "reversal" | "trend" | "jumping" | undefined = logLine.includes("TREND JUMPING BUY") ? "jumping" : logLine.includes("TREND SCALPING BUY") ? "trend" : isScalp ? "reversal" : undefined;
   const armTrailing = isReEntry && trade.reEntryAsTrailingEnabled && trade.trailingAfterTargetEnabled;
 
   const initLogs = [
@@ -2647,7 +2689,7 @@ function updateActiveTradeBuy(symbol: string, entryPrice: string, logLine: strin
         minToHoldArmMode: "live" as const,
       } : {}),
 
-      scalpKind: isScalp ? (logLine.includes("TREND SCALPING BUY") ? "trend" as const : "reversal" as const) : undefined,
+      scalpKind: isScalp ? (logLine.includes("TREND JUMPING BUY") ? "jumping" as const : logLine.includes("TREND SCALPING BUY") ? "trend" as const : "reversal" as const) : undefined,
 
 
 
@@ -4266,8 +4308,8 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
     // ── Scalp SL config — dedicated hold-based stop for scalp positions.
     // When configured (>0) it replaces the trade's card SL/trailing SL:
     // LTP must stay at/below the level for the hold window before exiting.
-    const scalpSlPts = trade.scalpKind === "trend" ? trendScalpSlPoints : trade.scalpKind === "reversal" ? liveReversalSlPoints : 0;
-    const scalpSlHold = trade.scalpKind === "trend" ? trendScalpSlHoldSec : liveReversalSlHoldSec;
+    const scalpSlPts = trade.scalpKind === "trend" ? trendScalpSlPoints : trade.scalpKind === "jumping" ? trendJumpSlPoints : trade.scalpKind === "reversal" ? liveReversalSlPoints : 0;
+    const scalpSlHold = trade.scalpKind === "trend" ? trendScalpSlHoldSec : trade.scalpKind === "jumping" ? trendJumpSlHoldSec : liveReversalSlHoldSec;
     const scalpSlOn = trade.scalpKind !== undefined && scalpSlPts > 0;
     const scalpSlLevel = scalpSlOn ? entry - scalpSlPts : 0;
 
@@ -4355,7 +4397,7 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
     if (scalpSlOn) {
       const prevLogged = lastLoggedSlLevel[trade.symbol];
       if (prevLogged === undefined || Math.abs(prevLogged - scalpSlLevel) > 0.01) {
-        addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND" : "REVERSAL"} SCALP SL set at ₹${scalpSlLevel.toFixed(2)} (${scalpSlPts} pts below ₹${entry.toFixed(2)} entry, exits after ${scalpSlHold}s hold) at ${currentTime}`);
+        addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND" : trade.scalpKind === "jumping" ? "JUMPING" : "REVERSAL"} SCALP SL set at ₹${scalpSlLevel.toFixed(2)} (${scalpSlPts} pts below ₹${entry.toFixed(2)} entry, exits after ${scalpSlHold}s hold) at ${currentTime}`);
         lastLoggedSlLevel[trade.symbol] = scalpSlLevel;
       }
     } else if (effectiveSLEnabled && (effectiveSL > 0 || (trade.stopLossPercentageEnabled && (trade.stopLossPercentage ?? 0) > 0))) {
@@ -4482,7 +4524,7 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
       if (!trailingArmedPositions.has(positionKey)) {
         if (minTargetArmPrice >= activationLevel) {
           trailingArmedPositions.add(positionKey);
-          addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}Minimum target armed at ₹${minTargetArmPrice.toFixed(2)} (activation: ₹${activationLevel.toFixed(2)}${trade.scalpKind !== undefined && scalpingMinTargetHoldSec > 0 ? `, exits after ${scalpingMinTargetHoldSec}s hold below ₹${trailLevel.toFixed(2)}` : ""}) at ${currentTime}`);
+          addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}Minimum target armed at ₹${minTargetArmPrice.toFixed(2)} (activation: ₹${activationLevel.toFixed(2)}${trade.scalpKind !== undefined && scalpingMinTargetHoldSec > 0 ? `, exits after ${scalpingMinTargetHoldSec}s hold below ₹${trailLevel.toFixed(2)}` : ""}) at ${currentTime}`);
           persistState();
         }
       } else {
@@ -4512,14 +4554,14 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
               triggeredPositions.add(positionKey);
               trailingArmedPositions.delete(positionKey);
               delete minTargetHoldStart[positionKey];
-              completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} (held ≥${scalpingMinTargetHoldSec}s below floor ₹${minTargetFloor.toFixed(2)}) at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
+              completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} (held ≥${scalpingMinTargetHoldSec}s below floor ₹${minTargetFloor.toFixed(2)}) at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
               continue;
             }
           } else {
             const exitPrice = Math.min(minTargetTriggerPrice, minTargetFloor);
             triggeredPositions.add(positionKey);
             trailingArmedPositions.delete(positionKey);
-            completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
+            completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
             continue;
           }
         } else {
@@ -4589,7 +4631,7 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
           triggeredPositions.add(positionKey);
           trailingArmedPositions.delete(positionKey);
           delete scalpSlHoldStart[positionKey];
-          completeCycleWithoutExit(trade.symbol, String(ltp), `${trade.scalpKind === "trend" ? "TREND" : "REVERSAL"} SCALP SL hit for ₹${ltp.toFixed(2)} (held ≥${scalpSlHold}s below SL ₹${scalpSlLevel.toFixed(2)}) at ${currentTime} (LTP)`);
+          completeCycleWithoutExit(trade.symbol, String(ltp), `${trade.scalpKind === "trend" ? "TREND" : trade.scalpKind === "jumping" ? "JUMPING" : "REVERSAL"} SCALP SL hit for ₹${ltp.toFixed(2)} (held ≥${scalpSlHold}s below SL ₹${scalpSlLevel.toFixed(2)}) at ${currentTime} (LTP)`);
           continue;
         }
       } else {
@@ -4643,7 +4685,7 @@ const scalpDogStatus: Record<string, "initiated" | "ready" | "notReady"> = {};
 const scalpDogNotReadyReason: Record<string, string> = {};
 
 function reportScalpDogStatus(ltpMap: Record<string, number>) {
-  const armed = watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled);
+  const armed = watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled);
   const watchList = armed
     ? [
         ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false),
@@ -4661,9 +4703,9 @@ function reportScalpDogStatus(ltpMap: Record<string, number>) {
   let reason = "";
   if (!nifty.prevCandle || !nifty.currentCandle) reason = "NIFTY 50 feed not loaded (0 candles)";
   else if (!Number.isFinite(nifty.ltp) || nifty.ltp <= 0) reason = "NIFTY 50 LTP unavailable";
-  else if (trendScalpEnabled && n < TREND_EMA_SLOW) reason = `only ${n} NIFTY candles — Trend Following needs ${TREND_EMA_SLOW} for EMA30`;
+  else if ((trendScalpEnabled || trendJumpEnabled) && n < TREND_EMA_SLOW) reason = `only ${n} NIFTY candles — EMA30 strategies need ${TREND_EMA_SLOW}`;
 
-  const strategies = [liveReversalEnabled && "Live Reversal", trendScalpEnabled && "Trend Following"].filter(Boolean).join(" + ");
+  const strategies = [liveReversalEnabled && "Live Reversal", trendScalpEnabled && "Trend Following", trendJumpEnabled && "Trend Jumping"].filter(Boolean).join(" + ");
   const log = (sym: string, msg: string) => {
     console.log(`[scalp-dog] ${sym}: ${msg}`);
     if (waitingTrades.some((w) => w.symbol === sym)) addLogToWaiting(sym, msg);
@@ -5299,6 +5341,174 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
   }
 }
 
+// ─── Trend-Jumping Scalp Engine ───
+// Setup evaluated at each candle close on the last 3 completed NIFTY candles:
+//   CE: all green, closes strictly rising, last two bodies entirely ABOVE
+//       EMA30 (min(open,close) > ema), trigger = break above the 3-candle high
+//   PE: all red, closes strictly falling, last two bodies entirely BELOW
+//       EMA30 (max(open,close) < ema), trigger = break below the 3-candle low
+// Plus per-candle: combined wicks < body, and ≥1 body ≥ trendJumpMinHealthyBody.
+// Armed only for the immediately-following candle; fires mid-candle the
+// moment NIFTY LTP crosses the level — no hold duration required.
+const JUMP_CANDLE_COUNT = 3;
+
+function checkTrendJumpWatchdog(ltpMap: Record<string, number>) {
+  if (!watchdogEnabled || !scalpingEnabled || !trendJumpEnabled) return;
+
+  const watchList = [
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false),
+  ];
+  if (watchList.length === 0) return;
+
+  const niftyState = getNiftyCandleState();
+  const { currentCandle, completedCandles } = niftyState;
+  const niftyLtp = niftyState.ltp;
+  if (!currentCandle) return;
+  if (!Number.isFinite(niftyLtp) || niftyLtp <= 0) return;
+  if (completedCandles.length < TREND_EMA_SLOW + JUMP_CANDLE_COUNT) return;
+
+  const candleTime = String(currentCandle.time);
+  const currentTime = new Date().toLocaleTimeString("en-GB", { hour12: false });
+
+  // Candle rollover: re-evaluate the last 3 completed candles as a setup.
+  if (lastJumpSeenCandleTime !== candleTime) {
+    lastJumpSeenCandleTime = candleTime;
+    jumpArmCE = null;
+    jumpArmPE = null;
+
+    const n = completedCandles.length;
+    const c1 = completedCandles[n - 3];
+    const c2 = completedCandles[n - 2];
+    const c3 = completedCandles[n - 1];
+    const trio = [c1, c2, c3];
+
+    // Per-candle: combined wicks (both sides) must be less than the body
+    const bodiesClean = trio.every((c) => {
+      const body = Math.abs(c.close - c.open);
+      const wicks = (c.high - Math.max(c.open, c.close)) + (Math.min(c.open, c.close) - c.low);
+      return body > 0 && wicks < body;
+    });
+    const hasBigBody = trio.some((c) => Math.abs(c.close - c.open) >= trendJumpMinHealthyBody);
+
+    // EMA30 aligned per candle index — emaArr[k] covers closes[0..k+29]
+    const closes = completedCandles.map((c) => c.close);
+    const emaArr = calculateEMA(closes, TREND_EMA_SLOW);
+    const ema2 = emaArr[(n - 2) - (TREND_EMA_SLOW - 1)];
+    const ema3 = emaArr[(n - 1) - (TREND_EMA_SLOW - 1)];
+    const emaOk = Number.isFinite(ema2) && Number.isFinite(ema3);
+
+    const bullRun =
+      emaOk &&
+      trio.every((c) => c.close > c.open) &&
+      c2.close > c1.close && c3.close > c2.close &&
+      Math.min(c2.open, c2.close) > ema2 && Math.min(c3.open, c3.close) > ema3;
+    const bearRun =
+      emaOk &&
+      trio.every((c) => c.close < c.open) &&
+      c2.close < c1.close && c3.close < c2.close &&
+      Math.max(c2.open, c2.close) < ema2 && Math.max(c3.open, c3.close) < ema3;
+
+    if (bodiesClean && hasBigBody && (bullRun || bearRun)) {
+      const suffix = bullRun ? "CE" : "PE";
+      const baseline: Record<string, number> = {};
+      for (const t of watchList) {
+        if (!t.symbol.endsWith(suffix)) continue;
+        const p = ltpMap[t.symbol];
+        if (Number.isFinite(p) && p > 0) baseline[t.symbol] = p;
+      }
+      const setupTime = String(c3.time);
+      if (bullRun) {
+        jumpArmCE = { setupTime, level: Math.max(c1.high, c2.high, c3.high), baseline };
+      } else {
+        jumpArmPE = { setupTime, level: Math.min(c1.low, c2.low, c3.low), baseline };
+      }
+      const arm = jumpArmCE || jumpArmPE;
+      const armLog = `TREND JUMP armed (${suffix}) — 3 consecutive ${bullRun ? "green above" : "red below"} EMA30 with rising bodies; trigger = break ${bullRun ? "above" : "below"} ${arm!.level.toFixed(1)}`;
+      console.log(`[trend-jump] ${armLog}`);
+      for (const t of watchList) {
+        if (!t.symbol.endsWith(suffix)) continue;
+        if (waitingTrades.some((w) => w.symbol === t.symbol)) addLogToWaiting(t.symbol, armLog);
+        else addLogToActive(t.symbol, armLog);
+      }
+    }
+  }
+
+  if (lastTrendJumpCandleTime === candleTime) return; // already fired this candle
+
+  // ── CE: break above the 3-candle high → BUY CE (fires on first touch) ──
+  if (jumpArmCE && niftyLtp > jumpArmCE.level) {
+    for (const t of watchList) {
+      if (!t.symbol.endsWith("CE")) continue;
+      const hist = symbolPriceHistory[t.symbol] || [];
+      const optLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+      if (!Number.isFinite(optLtp) || optLtp <= 0) continue;
+      if (hist.length >= 2 && optLtp < hist[hist.length - 2]) continue;
+
+      const base = jumpArmCE.baseline[t.symbol];
+      const need = Number.isFinite(base) ? base * (1 + scalpingPremiumConfirmPct / 100) : Infinity;
+      if (optLtp < need) {
+        const reason = !Number.isFinite(base)
+          ? "no premium baseline at setup close"
+          : `premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% vs need +${scalpingPremiumConfirmPct}%`;
+        console.log(`[trend-jump] ${t.symbol} skipped — option not confirming (${reason})`);
+        const skipLog = `TREND JUMP skipped — option not confirming (${reason})`;
+        if (waitingTrades.some((w) => w.symbol === t.symbol)) addLogToWaiting(t.symbol, skipLog);
+        else addLogToActive(t.symbol, skipLog);
+        continue;
+      }
+
+      const logMsg = `WATCHDOG TREND JUMPING BUY (CE — 3 consecutive green above EMA30; break above ${jumpArmCE.level.toFixed(1)} at ${niftyLtp.toFixed(1)}; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+      console.log(`[trend-jump] Triggering BUY for ${t.symbol} — ${logMsg}`);
+      if (waitingTrades.some((w) => w.symbol === t.symbol)) {
+        activateWaitingTrade(t.symbol, String(optLtp), logMsg);
+      } else {
+        updateActiveTradeBuy(t.symbol, String(optLtp), logMsg, true);
+      }
+      lastTrendJumpCandleTime = candleTime;
+      jumpArmCE = null;
+      jumpArmPE = null;
+      break;
+    }
+  }
+
+  // ── PE: break below the 3-candle low → BUY PE (fires on first touch) ──
+  if (jumpArmPE && niftyLtp < jumpArmPE.level) {
+    for (const t of watchList) {
+      if (!t.symbol.endsWith("PE")) continue;
+      const hist = symbolPriceHistory[t.symbol] || [];
+      const optLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+      if (!Number.isFinite(optLtp) || optLtp <= 0) continue;
+      if (hist.length >= 2 && optLtp < hist[hist.length - 2]) continue;
+
+      const base = jumpArmPE.baseline[t.symbol];
+      const need = Number.isFinite(base) ? base * (1 + scalpingPremiumConfirmPct / 100) : Infinity;
+      if (optLtp < need) {
+        const reason = !Number.isFinite(base)
+          ? "no premium baseline at setup close"
+          : `premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% vs need +${scalpingPremiumConfirmPct}%`;
+        console.log(`[trend-jump] ${t.symbol} skipped — option not confirming (${reason})`);
+        const skipLog = `TREND JUMP skipped — option not confirming (${reason})`;
+        if (waitingTrades.some((w) => w.symbol === t.symbol)) addLogToWaiting(t.symbol, skipLog);
+        else addLogToActive(t.symbol, skipLog);
+        continue;
+      }
+
+      const logMsg = `WATCHDOG TREND JUMPING BUY (PE — 3 consecutive red below EMA30; break below ${jumpArmPE.level.toFixed(1)} at ${niftyLtp.toFixed(1)}; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+      console.log(`[trend-jump] Triggering BUY for ${t.symbol} — ${logMsg}`);
+      if (waitingTrades.some((w) => w.symbol === t.symbol)) {
+        activateWaitingTrade(t.symbol, String(optLtp), logMsg);
+      } else {
+        updateActiveTradeBuy(t.symbol, String(optLtp), logMsg, true);
+      }
+      lastTrendJumpCandleTime = candleTime;
+      jumpArmCE = null;
+      jumpArmPE = null;
+      break;
+    }
+  }
+}
+
 // ─── Main tick: called every 1 second by the server-side setInterval ───
 
 
@@ -5588,7 +5798,7 @@ async function tick() {
       ...waitingTrades.map((t) => t.symbol),
       ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition).map((t) => t.symbol),
     ];
-    if (watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled) && scalpEligibleSymbols.length > 0) {
+    if (watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled) && scalpEligibleSymbols.length > 0) {
       const waitingSymbols = scalpEligibleSymbols.join(",");
       const scalpLtpMap: Record<string, number> = {};
       try {
@@ -5614,6 +5824,7 @@ async function tick() {
       reportScalpDogStatus(scalpLtpMap);
       checkScalpingWatchdog(scalpLtpMap);
       checkTrendScalpWatchdog(scalpLtpMap);
+      checkTrendJumpWatchdog(scalpLtpMap);
     }
 
     // 4. Auto Trigger check — auto-activate waiting trades based on time and/or price
@@ -5838,7 +6049,7 @@ export function getEngineState() {
 
     engineRunning,
 
-    scalpingWatchdogArmed: watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled),
+    scalpingWatchdogArmed: watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled),
 
     symbolsWithFirstSignal: [...symbolsWithFirstSignal],
 

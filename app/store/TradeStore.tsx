@@ -144,7 +144,7 @@ export type ActiveTrade = {
   reEntryMinTargetTrigger: number;
   reEntryMinTargetTrailing: boolean;
   isReEntryCycle?: boolean;
-  scalpKind?: "reversal" | "trend";
+  scalpKind?: "reversal" | "trend" | "jumping";
   reEntryExitPrice?: number;
   reEntrySellTime?: string;
   reEntryReason?: string;
