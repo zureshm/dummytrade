@@ -455,7 +455,7 @@ export default function TradePage() {
             <label className={`flex items-center space-x-1 text-sm ${targetPointsEnabled ? "" : "text-gray-400"}`}>
               <input
                 type="radio"
-                name="priceMode"
+                name={`${idPrefix}priceMode`}
                 value="live"
                 checked={priceMode === "live"}
                 onChange={(e) => {
@@ -472,7 +472,7 @@ export default function TradePage() {
             <label className={`flex items-center space-x-1 text-sm ${targetPointsEnabled ? "" : "text-gray-400"}`}>
               <input
                 type="radio"
-                name="priceMode"
+                name={`${idPrefix}priceMode`}
                 value="candleClose"
                 checked={priceMode === "candleClose"}
                 onChange={(e) => {
@@ -611,7 +611,7 @@ export default function TradePage() {
               <label className="flex items-center space-x-1 cursor-pointer">
                 <input
                   type="radio"
-                  name="minToHoldTrailing"
+                  name={`${idPrefix}minToHoldTrailing`}
                   value="yes"
                   checked={minToHoldTrailing === "yes"}
                   onChange={(e) => setMinToHoldTrailing(e.target.value)}
@@ -623,7 +623,7 @@ export default function TradePage() {
               <label className="flex items-center space-x-1 cursor-pointer">
                 <input
                   type="radio"
-                  name="minToHoldTrailing"
+                  name={`${idPrefix}minToHoldTrailing`}
                   value="no"
                   checked={minToHoldTrailing === "no"}
                   onChange={(e) => setMinToHoldTrailing(e.target.value)}
@@ -640,7 +640,7 @@ export default function TradePage() {
             <label className={`flex items-center space-x-1 text-sm ${minToHoldEnabled ? "" : "text-gray-400"}`}>
               <input
                 type="radio"
-                name="minToHoldArmMode"
+                name={`${idPrefix}minToHoldArmMode`}
                 value="live"
                 checked={minToHoldArmMode === "live"}
                 onChange={(e) => {
@@ -655,7 +655,7 @@ export default function TradePage() {
             <label className={`flex items-center space-x-1 text-sm ${minToHoldEnabled ? "" : "text-gray-400"}`}>
               <input
                 type="radio"
-                name="minToHoldArmMode"
+                name={`${idPrefix}minToHoldArmMode`}
                 value="candleClose"
                 checked={minToHoldArmMode === "candleClose"}
                 onChange={(e) => {
@@ -674,7 +674,7 @@ export default function TradePage() {
             <label className={`flex items-center space-x-1 text-sm ${minToHoldEnabled ? "" : "text-gray-400"}`}>
               <input
                 type="radio"
-                name="minToHoldPriceMode"
+                name={`${idPrefix}minToHoldPriceMode`}
                 value="live"
                 checked={minToHoldMode === "live"}
                 onChange={(e) => {
@@ -689,7 +689,7 @@ export default function TradePage() {
             <label className={`flex items-center space-x-1 text-sm ${minToHoldEnabled ? "" : "text-gray-400"}`}>
               <input
                 type="radio"
-                name="minToHoldPriceMode"
+                name={`${idPrefix}minToHoldPriceMode`}
                 value="candleClose"
                 checked={minToHoldMode === "candleClose"}
                 onChange={(e) => {
@@ -1264,7 +1264,7 @@ export default function TradePage() {
                   <label className="flex items-center space-x-1 cursor-pointer">
                     <input
                       type="radio"
-                      name="reEntryMinTargetTrailing"
+                      name={`${idPrefix}reEntryMinTargetTrailing`}
                       value="yes"
                       checked={reEntryMinTargetTrailing === "yes"}
                       onChange={(e) => setReEntryMinTargetTrailing(e.target.value)}
@@ -1276,7 +1276,7 @@ export default function TradePage() {
                   <label className="flex items-center space-x-1 cursor-pointer">
                     <input
                       type="radio"
-                      name="reEntryMinTargetTrailing"
+                      name={`${idPrefix}reEntryMinTargetTrailing`}
                       value="no"
                       checked={reEntryMinTargetTrailing === "no"}
                       onChange={(e) => setReEntryMinTargetTrailing(e.target.value)}
@@ -1507,13 +1507,15 @@ export default function TradePage() {
               className="w-full h-10 px-3 py-2 border border-gray-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-500"
             >
               <option value="Select Preset"  hidden>Select Preset</option>
+              <option value="high">High Target</option>
+              <option value="breakout_target">Breakout Target</option>
+              <option value="low_scalp">Low Scalp</option>
               <option value="nifty_default">Nifty Default</option>
               <option value="sensex_default">Sensex Default</option>
               <option value="autotrigger_nifty">Auto Trigger Nifty</option>
               <option value="autotrigger_sensex">Auto Trigger Sensex</option>
               <option value="nifty_low">Nifty Low</option>
               <option value="sensex_low">Sensex Low</option>
-              <option value="high">High Target</option>
               <option value="allclear">All Clear</option>
             </select>
           </div>
@@ -1535,6 +1537,12 @@ export default function TradePage() {
                   {i + 1}
                 </option>
               ))}
+              <option key="15" value="15">
+                15
+              </option>
+              <option key="20" value="20">
+                20
+              </option>
             </select>
           </div>
 
