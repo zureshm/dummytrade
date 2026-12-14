@@ -1158,6 +1158,34 @@ export function isValidCandle(candle: { time?: string | number; open?: number | 
  * Handles "HH:MM", "YYYY-MM-DD HH:MM", ISO timestamps, and unix seconds.
  * Dated values are also rejected on weekends.
  */
+// Merge 1-min chart candles into a higher timeframe (3/5/10/15 min), anchored
+// at the 9:15 session open like Kite (9:15/9:20/9:25...). Chart times are IST
+// wall-clock stored as UTC seconds, so t % 86400 gives IST minutes-of-day.
+// The in-progress bucket keeps updating as the live 1-min candle moves.
+export function resampleCandles<T extends { time: UTCTimestamp | number; open: number; high: number; low: number; close: number }>(
+  candles: T[],
+  minutes: number,
+): T[] {
+  if (minutes <= 1) return candles;
+  const SESSION_OPEN_MIN = 9 * 60 + 15;
+  const out: T[] = [];
+  let lastKey = "";
+  for (const c of candles) {
+    const t = c.time as number;
+    const key = `${Math.floor(t / 86400)}|${Math.floor((Math.floor((t % 86400) / 60) - SESSION_OPEN_MIN) / minutes)}`;
+    const last = out[out.length - 1];
+    if (last && key === lastKey) {
+      if (c.high > last.high) last.high = c.high;
+      if (c.low < last.low) last.low = c.low;
+      last.close = c.close;
+    } else {
+      out.push({ ...c });
+      lastKey = key;
+    }
+  }
+  return out;
+}
+
 export function isWithinMarketHours(timeStrOrCandle: string | number | { time?: string | number; open?: number | string; high?: number | string; low?: number | string; close?: number | string }): boolean {
   if (!timeStrOrCandle) return false;
   if (typeof timeStrOrCandle === "object") {
