@@ -1356,7 +1356,7 @@ export class PivotPointsPrimitive implements ISeriesPrimitive<Time> {
     // Semi-transparent zone bands under the lines (Supertrend-style fill).
     if (this._zoneMult > 0 && this._zoneAtr.length > 0) {
       let j = 0;
-      for (let i = 0; i <= lastIdx; i++) {
+      for (let i = lastIdx; i <= lastIdx; i++) {
         const seg = this._segments[i];
         while (j < this._zoneAtr.length && this._zoneAtr[j].time < seg.startTime) j++;
         const pts: { x: number; hw: number }[] = [];
@@ -1397,15 +1397,18 @@ export class PivotPointsPrimitive implements ISeriesPrimitive<Time> {
       const x2 = ts.timeToCoordinate(seg.endTime as Time);
       const startX = x1 ?? 0;
       // The current day's lines extend to the pane's right edge so they track
-      // the live session; historical days stop at their last candle.
-      const endX = i === lastIdx ? ts.width() : (x2 ?? ts.width());
-      if (endX <= startX) continue;
+      // the live session; historical days stop at their last candle. If the
+      // end can't be mapped (day fell out of the data window), skip — never
+      // bleed a past day's lines across the current day.
+      const endX = i === lastIdx ? ts.width() : x2;
+      if (endX === null || endX <= startX) continue;
 
       for (const { key, label, color } of rows) {
         const y = series.priceToCoordinate(seg.levels[key]);
         if (y === null) continue;
         ctx.strokeStyle = color;
-        ctx.globalAlpha = key === "pp" ? 0.9 : 0.6;
+        // Past days are context only — draw faint so they don't clutter.
+        ctx.globalAlpha = i === lastIdx ? (key === "pp" ? 0.9 : 0.6) : 0.18;
         ctx.beginPath();
         ctx.moveTo(startX, y);
         ctx.lineTo(endX, y);
