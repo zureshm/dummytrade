@@ -74,6 +74,7 @@ const STRATEGY_DISPLAY_NAMES: Record<string, string> = {
   superUTBotStrategy: "Super UT Bot",
   VWAPUTBotStrategy: "Kumbhakarna V2",
   sumeshStrategy: "Sumesh Strategy",
+  sureshStrategy: "Suresh Strategy",
   utGptStrategy4: "UT GPT v4",
   utGptStrategy4X: "UT GPT v4X",
 };
@@ -161,6 +162,13 @@ export default function SettingsDesktop() {
   const sumeshTriggerPts = watchdogSettings.sumeshTriggerPts;
   const sumeshSlPoints = watchdogSettings.sumeshSlPoints;
   const sumeshSlHoldSec = watchdogSettings.sumeshSlHoldSec;
+  const sureshEnabled = watchdogSettings.sureshEnabled;
+  const sureshMinBody = watchdogSettings.sureshMinBody;
+  const sureshTriggerPts = watchdogSettings.sureshTriggerPts;
+  const sureshHoldSec = watchdogSettings.sureshHoldSec;
+  const sureshMaxSec = watchdogSettings.sureshMaxSec;
+  const sureshSlPoints = watchdogSettings.sureshSlPoints;
+  const sureshSlHoldSec = watchdogSettings.sureshSlHoldSec;
 
   const [watchdogTab, setWatchdogTab] = useState<"profit" | "negative">("profit");
   const watchdogLoadedRef = useRef(false);
@@ -279,6 +287,13 @@ export default function SettingsDesktop() {
             sumeshTriggerPts: typeof data.sumeshTriggerPts === "number" ? data.sumeshTriggerPts : 5,
             sumeshSlPoints: typeof data.sumeshSlPoints === "number" ? data.sumeshSlPoints : 8,
             sumeshSlHoldSec: typeof data.sumeshSlHoldSec === "number" ? data.sumeshSlHoldSec : 80,
+            sureshEnabled: Boolean(data.sureshEnabled),
+            sureshMinBody: typeof data.sureshMinBody === "number" ? data.sureshMinBody : 20,
+            sureshTriggerPts: typeof data.sureshTriggerPts === "number" ? data.sureshTriggerPts : 5,
+            sureshHoldSec: typeof data.sureshHoldSec === "number" ? data.sureshHoldSec : 5,
+            sureshMaxSec: typeof data.sureshMaxSec === "number" ? data.sureshMaxSec : 30,
+            sureshSlPoints: typeof data.sureshSlPoints === "number" ? data.sureshSlPoints : 8,
+            sureshSlHoldSec: typeof data.sureshSlHoldSec === "number" ? data.sureshSlHoldSec : 80,
           });
           watchdogLoadedRef.current = true;
         }
@@ -502,6 +517,13 @@ export default function SettingsDesktop() {
           sumeshTriggerPts,
           sumeshSlPoints,
           sumeshSlHoldSec,
+          sureshEnabled,
+          sureshMinBody,
+          sureshTriggerPts,
+          sureshHoldSec,
+          sureshMaxSec,
+          sureshSlPoints,
+          sureshSlHoldSec,
         }),
       }).catch((err) => console.error("Failed to save watchdog settings:", err));
     }, 400);
@@ -545,6 +567,13 @@ export default function SettingsDesktop() {
     sumeshTriggerPts,
     sumeshSlPoints,
     sumeshSlHoldSec,
+    sureshEnabled,
+    sureshMinBody,
+    sureshTriggerPts,
+    sureshHoldSec,
+    sureshMaxSec,
+    sureshSlPoints,
+    sureshSlHoldSec,
   ]);
 
   // Test API key when it changes (or provider changes)
