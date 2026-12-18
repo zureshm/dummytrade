@@ -105,7 +105,7 @@ export async function setWatchlistSymbols(symbols: string[]) {
   );
 
   if (!res.ok) {
-    throw new Error("Failed to update watchlist symbols");
+    throw new Error(`Failed to update watchlist symbols (${res.status})`);
   }
 
   return res.json();
