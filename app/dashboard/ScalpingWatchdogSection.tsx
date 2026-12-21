@@ -111,6 +111,7 @@ export default function ScalpingWatchdogSection({
   const trendJumpSlHoldSec = scalpSettings.trendJumpSlHoldSec;
   const sumeshEnabled = scalpSettings.sumeshEnabled;
   const sumeshMinBody = scalpSettings.sumeshMinBody;
+  const sumeshMinBody2 = scalpSettings.sumeshMinBody2;
   const sumeshTriggerPts = scalpSettings.sumeshTriggerPts;
   const sumeshSlPoints = scalpSettings.sumeshSlPoints;
   const sumeshSlHoldSec = scalpSettings.sumeshSlHoldSec;
@@ -160,6 +161,7 @@ export default function ScalpingWatchdogSection({
   const onChangeJumpSlHoldSec = (val: number) => updateScalpSettings({ trendJumpSlHoldSec: val });
   const onToggleSumesh = (val: boolean) => updateScalpSettings({ sumeshEnabled: val });
   const onChangeSumeshMinBody = (val: number) => updateScalpSettings({ sumeshMinBody: val });
+  const onChangeSumeshMinBody2 = (val: number) => updateScalpSettings({ sumeshMinBody2: val });
   const onChangeSumeshTriggerPts = (val: number) => updateScalpSettings({ sumeshTriggerPts: val });
   const onChangeSumeshSlPoints = (val: number) => updateScalpSettings({ sumeshSlPoints: val });
   const onChangeSumeshSlHoldSec = (val: number) => updateScalpSettings({ sumeshSlHoldSec: val });
@@ -1256,7 +1258,7 @@ export default function ScalpingWatchdogSection({
             {/* Min Candle Body — Sumesh */}
             <div className="flex items-center gap-2">
               <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
-                Candle Body:
+                Candle 1 Body:
               </span>
               <div className="flex items-center gap-1">
                 <input
@@ -1266,6 +1268,32 @@ export default function ScalpingWatchdogSection({
                   value={sumeshMinBody}
                   disabled={disabled || !scalpingEnabled || !sumeshEnabled}
                   onChange={(e) => onChangeSumeshMinBody(Math.max(1, Number(e.target.value) || 20))}
+                  className="w-16 h-7 px-2 border rounded text-center text-xs font-semibold focus:outline-none"
+                  style={{
+                    background: "var(--theme-popup-field-bg)",
+                    color: "var(--theme-popup-text)",
+                    borderColor: "var(--theme-popup-field-border)",
+                  }}
+                />
+                <span className="text-[11px] font-medium" style={{ color: "var(--theme-popup-label)" }}>
+                  Nifty pts
+                </span>
+              </div>
+            </div>
+
+            {/* Min Candle Body 2 — Sumesh */}
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-medium" style={{ color: "var(--theme-popup-text)" }}>
+                Candle 2 Body:
+              </span>
+              <div className="flex items-center gap-1">
+                <input
+                  type="number"
+                  min={1}
+                  max={999}
+                  value={sumeshMinBody2}
+                  disabled={disabled || !scalpingEnabled || !sumeshEnabled}
+                  onChange={(e) => onChangeSumeshMinBody2(Math.max(1, Number(e.target.value) || 20))}
                   className="w-16 h-7 px-2 border rounded text-center text-xs font-semibold focus:outline-none"
                   style={{
                     background: "var(--theme-popup-field-bg)",
@@ -1336,7 +1364,7 @@ export default function ScalpingWatchdogSection({
 
           <div className="text-[11px] space-y-1.5" style={{ color: "var(--theme-popup-label)" }}>
             <div>
-              &bull; <span className="font-semibold text-cyan-400">Setup:</span> on NIFTY 50 <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>5-min</span> candles — two consecutive candles in the same direction, each with a body of <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>{sumeshMinBody}+ pts</span>. Two greens → CE momentum; two reds → PE momentum.
+              &bull; <span className="font-semibold text-cyan-400">Setup:</span> on NIFTY 50 <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>5-min</span> candles — two consecutive candles in the same direction: 1st body ≥ <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>{sumeshMinBody}+ pts</span>, 2nd body ≥ <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>{sumeshMinBody2}+ pts</span>. Two greens → CE momentum; two reds → PE momentum.
             </div>
             <div>
               &bull; <span className="font-semibold text-cyan-400">Trigger:</span> during the next (live) 5-min candle, once NIFTY runs +<input
@@ -1355,7 +1383,7 @@ export default function ScalpingWatchdogSection({
               />{" "}pts past that candle&apos;s open in the same direction → BUY. Fires once per 5-min candle; after a BUY it stays off until an opposite-colour candle completes.
             </div>
             <div>
-              &bull; <span className="font-semibold text-cyan-400">Early gate:</span> if the 2nd candle itself is still live and NIFTY runs <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>{sumeshMinBody} + {sumeshTriggerPts} pts</span> past its open in the same direction → BUY inside the 2nd candle, no 3rd-candle wait.
+              &bull; <span className="font-semibold text-cyan-400">Early gate:</span> if the 2nd candle itself is still live and NIFTY runs <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>{sumeshMinBody2} + {sumeshTriggerPts} pts</span> past its open in the same direction → BUY inside the 2nd candle, no 3rd-candle wait.
             </div>
             <div>
               &bull; <span className="font-semibold" style={{ color: "var(--theme-popup-text)" }}>Verification:</span> Option premium must be +{scalpingPremiumConfirmPct}% above its price at the live candle&apos;s open. Same Min Tgt + Buffer exit as Live Reversal (exit fires after a {scalpingMinTargetHoldSec}s hold below the floor). SL: exits if LTP stays at or below <span className="font-bold text-rose-400">&minus;{sumeshSlPoints} pts</span> for {sumeshSlHoldSec} seconds straight.
