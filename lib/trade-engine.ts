@@ -23,7 +23,7 @@ import fs from "fs";
 import path from "path";
 
 import { getAiGuardSettings, isAiGuardActive, analyzeMarketRegime, loadAiSettingsFromDisk, addAiLog, addAiErrorLog, type AiSuggestion, type AiAnalysisResult } from "./ai-guard";
-import { getNiftyCandleState } from "./nifty-live";
+import { getNiftyCandleState, NiftyCandle } from "./nifty-live";
 
 // Rolling price ticks per symbol for backtracking momentum check
 const symbolPriceHistory: Record<string, number[]> = {};
@@ -447,7 +447,7 @@ type ActiveTrade = {
   watchdogMaxGain?: number;
   watchdogArmedCheckpoint?: number;
   isReEntryCycle?: boolean;
-  scalpKind?: "reversal" | "trend" | "jumping";
+  scalpKind?: "reversal" | "trend" | "jumping" | "sumesh" | "suresh" | "labhesh" | "burst";
   reEntryExitPrice?: number;
   reEntrySellTime?: string;
   reEntryReason?: string;
@@ -729,6 +729,44 @@ export interface WatchdogSettings {
   trendJumpMinHealthyBody?: number;
   trendJumpSlPoints?: number;
   trendJumpSlHoldSec?: number;
+  trendJumpLiqEnabled?: boolean;
+  trendJumpLiqBufUp?: number;
+  trendJumpLiqBufDown?: number;
+  trendJumpLiqRejExit?: number;
+  sumeshEnabled?: boolean;
+  sumeshMinBody?: number;
+  sumeshMinBody2?: number;
+  sumeshTriggerPts?: number;
+  sumeshSlPoints?: number;
+  sumeshSlHoldSec?: number;
+  sumeshLiqEnabled?: boolean;
+  sumeshLiqBufUp?: number;
+  sumeshLiqBufDown?: number;
+  sumeshLiqRejExit?: number;
+  sureshEnabled?: boolean;
+  sureshMinBody?: number;
+  sureshTriggerPts?: number;
+  sureshHoldSec?: number;
+  sureshMaxSec?: number;
+  sureshSlPoints?: number;
+  sureshSlHoldSec?: number;
+  labheshEnabled?: boolean;
+  labheshLookback?: number;
+  labheshBreakPts?: number;
+  labheshSustainSec?: number;
+  labheshSlPoints?: number;
+  labheshSlHoldSec?: number;
+  labheshLiqEnabled?: boolean;
+  labheshLiqBufUp?: number;
+  labheshLiqBufDown?: number;
+  labheshLiqRejExit?: number;
+  burstEnabled?: boolean;
+  burstMinBody?: number;
+  burstRatePts?: number;
+  burstRateSec?: number;
+  burstNextPts?: number;
+  burstSlPoints?: number;
+  burstSlHoldSec?: number;
   scalpingMinTargetHoldSec?: number;
 }
 
@@ -767,14 +805,52 @@ let liveReversalRoomPts = 40;
 let pivotZoneWidthAtr = 0.3;
 let pivotZoneRoomAtr = 0.4;
 let scalpMacdFilterEnabled = true;
-let liveReversalSlHoldSec = 10;
+let liveReversalSlHoldSec = 80;
 let trendScalpMinHealthyBody = 10;
 let trendScalpSlPoints = 8;
-let trendScalpSlHoldSec = 10;
+let trendScalpSlHoldSec = 80;
 let trendJumpEnabled = false;
 let trendJumpMinHealthyBody = 10;
 let trendJumpSlPoints = 8;
-let trendJumpSlHoldSec = 10;
+let trendJumpSlHoldSec = 80;
+let trendJumpLiqEnabled = false;
+let trendJumpLiqBufUp = 15;
+let trendJumpLiqBufDown = 15;
+let trendJumpLiqRejExit = 5;
+let sumeshEnabled = false;
+let sumeshMinBody = 20;
+let sumeshMinBody2 = 20;
+let sumeshTriggerPts = 5;
+let sumeshSlPoints = 8;
+let sumeshSlHoldSec = 80;
+let sumeshLiqEnabled = false;
+let sumeshLiqBufUp = 15;
+let sumeshLiqBufDown = 15;
+let sumeshLiqRejExit = 5;
+let sureshEnabled = false;
+let sureshMinBody = 20;
+let sureshTriggerPts = 5;
+let sureshHoldSec = 5;
+let sureshMaxSec = 30;
+let sureshSlPoints = 8;
+let sureshSlHoldSec = 80;
+let labheshEnabled = false;
+let labheshLookback = 10;
+let labheshBreakPts = 5;
+let labheshSustainSec = 30;
+let labheshSlPoints = 8;
+let labheshSlHoldSec = 80;
+let labheshLiqEnabled = false;
+let labheshLiqBufUp = 15;
+let labheshLiqBufDown = 15;
+let labheshLiqRejExit = 5;
+let burstEnabled = false;
+let burstMinBody = 10;
+let burstRatePts = 1.5;
+let burstRateSec = 1;
+let burstNextPts = 5;
+let burstSlPoints = 8;
+let burstSlHoldSec = 80;
 let scalpingMinTargetHoldSec = 10;
 
 // Per-position scalp SL hold tracking — positionKey → ms timestamp of when
@@ -822,6 +898,44 @@ export function getWatchdogSettings(): WatchdogSettings {
     trendJumpMinHealthyBody,
     trendJumpSlPoints,
     trendJumpSlHoldSec,
+    trendJumpLiqEnabled,
+    trendJumpLiqBufUp,
+    trendJumpLiqBufDown,
+    trendJumpLiqRejExit,
+    sumeshEnabled,
+    sumeshMinBody,
+    sumeshMinBody2,
+    sumeshTriggerPts,
+    sumeshSlPoints,
+    sumeshSlHoldSec,
+    sumeshLiqEnabled,
+    sumeshLiqBufUp,
+    sumeshLiqBufDown,
+    sumeshLiqRejExit,
+    sureshEnabled,
+    sureshMinBody,
+    sureshTriggerPts,
+    sureshHoldSec,
+    sureshMaxSec,
+    sureshSlPoints,
+    sureshSlHoldSec,
+    labheshEnabled,
+    labheshLookback,
+    labheshBreakPts,
+    labheshSustainSec,
+    labheshSlPoints,
+    labheshSlHoldSec,
+    labheshLiqEnabled,
+    labheshLiqBufUp,
+    labheshLiqBufDown,
+    labheshLiqRejExit,
+    burstEnabled,
+    burstMinBody,
+    burstRatePts,
+    burstRateSec,
+    burstNextPts,
+    burstSlPoints,
+    burstSlHoldSec,
     scalpingMinTargetHoldSec,
   };
 }
@@ -916,6 +1030,120 @@ export function setWatchdogSettings(settings: Partial<WatchdogSettings>) {
   }
   if (typeof settings.trendJumpSlHoldSec === "number" && Number.isFinite(settings.trendJumpSlHoldSec)) {
     trendJumpSlHoldSec = Math.max(1, Math.round(settings.trendJumpSlHoldSec));
+  }
+  if (typeof settings.trendJumpLiqEnabled === "boolean") {
+    trendJumpLiqEnabled = settings.trendJumpLiqEnabled;
+  }
+  if (typeof settings.trendJumpLiqBufUp === "number" && Number.isFinite(settings.trendJumpLiqBufUp)) {
+    trendJumpLiqBufUp = Math.max(0, settings.trendJumpLiqBufUp);
+  }
+  if (typeof settings.trendJumpLiqBufDown === "number" && Number.isFinite(settings.trendJumpLiqBufDown)) {
+    trendJumpLiqBufDown = Math.max(0, settings.trendJumpLiqBufDown);
+  }
+  if (typeof settings.trendJumpLiqRejExit === "number" && Number.isFinite(settings.trendJumpLiqRejExit)) {
+    trendJumpLiqRejExit = Math.max(0, settings.trendJumpLiqRejExit);
+  }
+  if (typeof settings.sumeshEnabled === "boolean") {
+    sumeshEnabled = settings.sumeshEnabled;
+  }
+  if (typeof settings.sumeshMinBody === "number" && Number.isFinite(settings.sumeshMinBody)) {
+    sumeshMinBody = Math.max(1, settings.sumeshMinBody);
+  }
+  if (typeof settings.sumeshMinBody2 === "number" && Number.isFinite(settings.sumeshMinBody2)) {
+    sumeshMinBody2 = Math.max(1, settings.sumeshMinBody2);
+  }
+  if (typeof settings.sumeshTriggerPts === "number" && Number.isFinite(settings.sumeshTriggerPts)) {
+    sumeshTriggerPts = Math.max(0, settings.sumeshTriggerPts);
+  }
+  if (typeof settings.sumeshSlPoints === "number" && Number.isFinite(settings.sumeshSlPoints)) {
+    sumeshSlPoints = Math.max(0, settings.sumeshSlPoints);
+  }
+  if (typeof settings.sumeshSlHoldSec === "number" && Number.isFinite(settings.sumeshSlHoldSec)) {
+    sumeshSlHoldSec = Math.max(1, Math.round(settings.sumeshSlHoldSec));
+  }
+  if (typeof settings.sumeshLiqEnabled === "boolean") {
+    sumeshLiqEnabled = settings.sumeshLiqEnabled;
+  }
+  if (typeof settings.sumeshLiqBufUp === "number" && Number.isFinite(settings.sumeshLiqBufUp)) {
+    sumeshLiqBufUp = Math.max(0, settings.sumeshLiqBufUp);
+  }
+  if (typeof settings.sumeshLiqBufDown === "number" && Number.isFinite(settings.sumeshLiqBufDown)) {
+    sumeshLiqBufDown = Math.max(0, settings.sumeshLiqBufDown);
+  }
+  if (typeof settings.sumeshLiqRejExit === "number" && Number.isFinite(settings.sumeshLiqRejExit)) {
+    sumeshLiqRejExit = Math.max(0, settings.sumeshLiqRejExit);
+  }
+  if (typeof settings.sureshEnabled === "boolean") {
+    sureshEnabled = settings.sureshEnabled;
+  }
+  if (typeof settings.sureshMinBody === "number" && Number.isFinite(settings.sureshMinBody)) {
+    sureshMinBody = Math.max(1, settings.sureshMinBody);
+  }
+  if (typeof settings.sureshTriggerPts === "number" && Number.isFinite(settings.sureshTriggerPts)) {
+    sureshTriggerPts = Math.max(0, settings.sureshTriggerPts);
+  }
+  if (typeof settings.sureshHoldSec === "number" && Number.isFinite(settings.sureshHoldSec)) {
+    sureshHoldSec = Math.max(1, Math.round(settings.sureshHoldSec));
+  }
+  if (typeof settings.sureshMaxSec === "number" && Number.isFinite(settings.sureshMaxSec)) {
+    sureshMaxSec = Math.max(1, Math.round(settings.sureshMaxSec));
+  }
+  if (typeof settings.sureshSlPoints === "number" && Number.isFinite(settings.sureshSlPoints)) {
+    sureshSlPoints = Math.max(0, settings.sureshSlPoints);
+  }
+  if (typeof settings.sureshSlHoldSec === "number" && Number.isFinite(settings.sureshSlHoldSec)) {
+    sureshSlHoldSec = Math.max(1, Math.round(settings.sureshSlHoldSec));
+  }
+  if (typeof settings.labheshEnabled === "boolean") {
+    labheshEnabled = settings.labheshEnabled;
+  }
+  if (typeof settings.labheshLookback === "number" && Number.isFinite(settings.labheshLookback)) {
+    labheshLookback = Math.max(1, Math.round(settings.labheshLookback));
+  }
+  if (typeof settings.labheshBreakPts === "number" && Number.isFinite(settings.labheshBreakPts)) {
+    labheshBreakPts = Math.max(0, settings.labheshBreakPts);
+  }
+  if (typeof settings.labheshSustainSec === "number" && Number.isFinite(settings.labheshSustainSec)) {
+    labheshSustainSec = Math.max(1, Math.round(settings.labheshSustainSec));
+  }
+  if (typeof settings.labheshSlPoints === "number" && Number.isFinite(settings.labheshSlPoints)) {
+    labheshSlPoints = Math.max(0, settings.labheshSlPoints);
+  }
+  if (typeof settings.labheshSlHoldSec === "number" && Number.isFinite(settings.labheshSlHoldSec)) {
+    labheshSlHoldSec = Math.max(1, Math.round(settings.labheshSlHoldSec));
+  }
+  if (typeof settings.labheshLiqEnabled === "boolean") {
+    labheshLiqEnabled = settings.labheshLiqEnabled;
+  }
+  if (typeof settings.labheshLiqBufUp === "number" && Number.isFinite(settings.labheshLiqBufUp)) {
+    labheshLiqBufUp = Math.max(0, settings.labheshLiqBufUp);
+  }
+  if (typeof settings.labheshLiqBufDown === "number" && Number.isFinite(settings.labheshLiqBufDown)) {
+    labheshLiqBufDown = Math.max(0, settings.labheshLiqBufDown);
+  }
+  if (typeof settings.labheshLiqRejExit === "number" && Number.isFinite(settings.labheshLiqRejExit)) {
+    labheshLiqRejExit = Math.max(0, settings.labheshLiqRejExit);
+  }
+  if (typeof settings.burstEnabled === "boolean") {
+    burstEnabled = settings.burstEnabled;
+  }
+  if (typeof settings.burstMinBody === "number" && Number.isFinite(settings.burstMinBody)) {
+    burstMinBody = Math.max(1, settings.burstMinBody);
+  }
+  if (typeof settings.burstRatePts === "number" && Number.isFinite(settings.burstRatePts)) {
+    burstRatePts = Math.max(0.1, settings.burstRatePts);
+  }
+  if (typeof settings.burstRateSec === "number" && Number.isFinite(settings.burstRateSec)) {
+    burstRateSec = Math.max(1, Math.round(settings.burstRateSec));
+  }
+  if (typeof settings.burstNextPts === "number" && Number.isFinite(settings.burstNextPts)) {
+    burstNextPts = Math.max(0, settings.burstNextPts);
+  }
+  if (typeof settings.burstSlPoints === "number" && Number.isFinite(settings.burstSlPoints)) {
+    burstSlPoints = Math.max(0, settings.burstSlPoints);
+  }
+  if (typeof settings.burstSlHoldSec === "number" && Number.isFinite(settings.burstSlHoldSec)) {
+    burstSlHoldSec = Math.max(1, Math.round(settings.burstSlHoldSec));
   }
   if (typeof settings.scalpingMinTargetHoldSec === "number" && Number.isFinite(settings.scalpingMinTargetHoldSec)) {
     scalpingMinTargetHoldSec = Math.max(1, Math.round(settings.scalpingMinTargetHoldSec));
@@ -1297,6 +1525,44 @@ function loadState() {
       trendJumpMinHealthyBody = typeof data.trendJumpMinHealthyBody === "number" && Number.isFinite(data.trendJumpMinHealthyBody) ? Math.max(1, data.trendJumpMinHealthyBody) : scalpingMinHealthyBody;
       if (typeof data.trendJumpSlPoints === "number" && Number.isFinite(data.trendJumpSlPoints)) trendJumpSlPoints = Math.max(0, data.trendJumpSlPoints);
       if (typeof data.trendJumpSlHoldSec === "number" && Number.isFinite(data.trendJumpSlHoldSec)) trendJumpSlHoldSec = Math.max(1, Math.round(data.trendJumpSlHoldSec));
+      if (typeof data.trendJumpLiqEnabled === "boolean") trendJumpLiqEnabled = data.trendJumpLiqEnabled;
+      if (typeof data.trendJumpLiqBufUp === "number" && Number.isFinite(data.trendJumpLiqBufUp)) trendJumpLiqBufUp = Math.max(0, data.trendJumpLiqBufUp);
+      if (typeof data.trendJumpLiqBufDown === "number" && Number.isFinite(data.trendJumpLiqBufDown)) trendJumpLiqBufDown = Math.max(0, data.trendJumpLiqBufDown);
+      if (typeof data.trendJumpLiqRejExit === "number" && Number.isFinite(data.trendJumpLiqRejExit)) trendJumpLiqRejExit = Math.max(0, data.trendJumpLiqRejExit);
+      if (typeof data.sumeshEnabled === "boolean") sumeshEnabled = data.sumeshEnabled;
+      if (typeof data.sumeshMinBody === "number" && Number.isFinite(data.sumeshMinBody)) sumeshMinBody = Math.max(1, data.sumeshMinBody);
+      if (typeof data.sumeshMinBody2 === "number" && Number.isFinite(data.sumeshMinBody2)) sumeshMinBody2 = Math.max(1, data.sumeshMinBody2);
+      if (typeof data.sumeshTriggerPts === "number" && Number.isFinite(data.sumeshTriggerPts)) sumeshTriggerPts = Math.max(0, data.sumeshTriggerPts);
+      if (typeof data.sumeshSlPoints === "number" && Number.isFinite(data.sumeshSlPoints)) sumeshSlPoints = Math.max(0, data.sumeshSlPoints);
+      if (typeof data.sumeshSlHoldSec === "number" && Number.isFinite(data.sumeshSlHoldSec)) sumeshSlHoldSec = Math.max(1, Math.round(data.sumeshSlHoldSec));
+      if (typeof data.sumeshLiqEnabled === "boolean") sumeshLiqEnabled = data.sumeshLiqEnabled;
+      if (typeof data.sumeshLiqBufUp === "number" && Number.isFinite(data.sumeshLiqBufUp)) sumeshLiqBufUp = Math.max(0, data.sumeshLiqBufUp);
+      if (typeof data.sumeshLiqBufDown === "number" && Number.isFinite(data.sumeshLiqBufDown)) sumeshLiqBufDown = Math.max(0, data.sumeshLiqBufDown);
+      if (typeof data.sumeshLiqRejExit === "number" && Number.isFinite(data.sumeshLiqRejExit)) sumeshLiqRejExit = Math.max(0, data.sumeshLiqRejExit);
+      if (typeof data.sureshEnabled === "boolean") sureshEnabled = data.sureshEnabled;
+      if (typeof data.sureshMinBody === "number" && Number.isFinite(data.sureshMinBody)) sureshMinBody = Math.max(1, data.sureshMinBody);
+      if (typeof data.sureshTriggerPts === "number" && Number.isFinite(data.sureshTriggerPts)) sureshTriggerPts = Math.max(0, data.sureshTriggerPts);
+      if (typeof data.sureshHoldSec === "number" && Number.isFinite(data.sureshHoldSec)) sureshHoldSec = Math.max(1, Math.round(data.sureshHoldSec));
+      if (typeof data.sureshMaxSec === "number" && Number.isFinite(data.sureshMaxSec)) sureshMaxSec = Math.max(1, Math.round(data.sureshMaxSec));
+      if (typeof data.sureshSlPoints === "number" && Number.isFinite(data.sureshSlPoints)) sureshSlPoints = Math.max(0, data.sureshSlPoints);
+      if (typeof data.sureshSlHoldSec === "number" && Number.isFinite(data.sureshSlHoldSec)) sureshSlHoldSec = Math.max(1, Math.round(data.sureshSlHoldSec));
+      if (typeof data.labheshEnabled === "boolean") labheshEnabled = data.labheshEnabled;
+      if (typeof data.labheshLookback === "number" && Number.isFinite(data.labheshLookback)) labheshLookback = Math.max(1, Math.round(data.labheshLookback));
+      if (typeof data.labheshBreakPts === "number" && Number.isFinite(data.labheshBreakPts)) labheshBreakPts = Math.max(0, data.labheshBreakPts);
+      if (typeof data.labheshSustainSec === "number" && Number.isFinite(data.labheshSustainSec)) labheshSustainSec = Math.max(1, Math.round(data.labheshSustainSec));
+      if (typeof data.labheshSlPoints === "number" && Number.isFinite(data.labheshSlPoints)) labheshSlPoints = Math.max(0, data.labheshSlPoints);
+      if (typeof data.labheshSlHoldSec === "number" && Number.isFinite(data.labheshSlHoldSec)) labheshSlHoldSec = Math.max(1, Math.round(data.labheshSlHoldSec));
+      if (typeof data.labheshLiqEnabled === "boolean") labheshLiqEnabled = data.labheshLiqEnabled;
+      if (typeof data.labheshLiqBufUp === "number" && Number.isFinite(data.labheshLiqBufUp)) labheshLiqBufUp = Math.max(0, data.labheshLiqBufUp);
+      if (typeof data.labheshLiqBufDown === "number" && Number.isFinite(data.labheshLiqBufDown)) labheshLiqBufDown = Math.max(0, data.labheshLiqBufDown);
+      if (typeof data.labheshLiqRejExit === "number" && Number.isFinite(data.labheshLiqRejExit)) labheshLiqRejExit = Math.max(0, data.labheshLiqRejExit);
+      if (typeof data.burstEnabled === "boolean") burstEnabled = data.burstEnabled;
+      if (typeof data.burstMinBody === "number" && Number.isFinite(data.burstMinBody)) burstMinBody = Math.max(1, data.burstMinBody);
+      if (typeof data.burstRatePts === "number" && Number.isFinite(data.burstRatePts)) burstRatePts = Math.max(0.1, data.burstRatePts);
+      if (typeof data.burstRateSec === "number" && Number.isFinite(data.burstRateSec)) burstRateSec = Math.max(1, Math.round(data.burstRateSec));
+      if (typeof data.burstNextPts === "number" && Number.isFinite(data.burstNextPts)) burstNextPts = Math.max(0, data.burstNextPts);
+      if (typeof data.burstSlPoints === "number" && Number.isFinite(data.burstSlPoints)) burstSlPoints = Math.max(0, data.burstSlPoints);
+      if (typeof data.burstSlHoldSec === "number" && Number.isFinite(data.burstSlHoldSec)) burstSlHoldSec = Math.max(1, Math.round(data.burstSlHoldSec));
       if (typeof data.scalpingMinTargetHoldSec === "number" && Number.isFinite(data.scalpingMinTargetHoldSec)) scalpingMinTargetHoldSec = Math.max(1, Math.round(data.scalpingMinTargetHoldSec));
       if (Array.isArray(data.watchdogCheckpoints)) {
         watchdogCheckpoints = data.watchdogCheckpoints.slice(0, DEFAULT_WATCHDOG_CHECKPOINTS.length).map((cp: { points?: unknown; breakBelow?: unknown; trailing?: unknown }, idx: number) => ({
@@ -1417,6 +1683,44 @@ function persistState() {
       trendJumpMinHealthyBody,
       trendJumpSlPoints,
       trendJumpSlHoldSec,
+      trendJumpLiqEnabled,
+      trendJumpLiqBufUp,
+      trendJumpLiqBufDown,
+      trendJumpLiqRejExit,
+      sumeshEnabled,
+      sumeshMinBody,
+      sumeshMinBody2,
+      sumeshTriggerPts,
+      sumeshSlPoints,
+      sumeshSlHoldSec,
+      sumeshLiqEnabled,
+      sumeshLiqBufUp,
+      sumeshLiqBufDown,
+      sumeshLiqRejExit,
+      sureshEnabled,
+      sureshMinBody,
+      sureshTriggerPts,
+      sureshHoldSec,
+      sureshMaxSec,
+      sureshSlPoints,
+      sureshSlHoldSec,
+      labheshEnabled,
+      labheshLookback,
+      labheshBreakPts,
+      labheshSustainSec,
+      labheshSlPoints,
+      labheshSlHoldSec,
+      labheshLiqEnabled,
+      labheshLiqBufUp,
+      labheshLiqBufDown,
+      labheshLiqRejExit,
+      burstEnabled,
+      burstMinBody,
+      burstRatePts,
+      burstRateSec,
+      burstNextPts,
+      burstSlPoints,
+      burstSlHoldSec,
       scalpingMinTargetHoldSec,
       niftySignalBinding,
       symbolsWithFirstSignal: [...symbolsWithFirstSignal],
@@ -1598,6 +1902,16 @@ function toMinutes(timeStr?: string): number {
 
 
 
+
+// Trade-card Time Range gate for scalp watchdogs — the same window the
+// strategy BUY path enforces, checked against the current IST clock.
+function scalpTimeOk(t: { rangeEnabled?: boolean; timeFrom: string; timeFromAmpm: string; timeTo: string; timeToAmpm: string }): boolean {
+  if (!t.rangeEnabled) return true;
+  const now = toMinutes(new Date().toLocaleTimeString("en-GB", { timeZone: "Asia/Kolkata", hour12: false }));
+  const start = toMinutes12h(t.timeFrom, t.timeFromAmpm);
+  const end = toMinutes12h(t.timeTo, t.timeToAmpm);
+  return now < 0 || start < 0 || end < 0 || (now >= start && now <= end);
+}
 
 function toMinutes12h(timeStr: string, ampm: string): number {
 
@@ -1825,7 +2139,7 @@ function activateWaitingTrade(symbol: string, entryPrice: string, logLine: strin
 
   const isReEntry = logLine.includes("RE-ENTRY") || logLine.includes("REENTER");
   const isScalp = logLine.includes("SCALPING BUY");
-  const scalpKind: "reversal" | "trend" | "jumping" | undefined = logLine.includes("JUMPING SCALPING BUY") ? "jumping" : logLine.includes("TREND SCALPING BUY") ? "trend" : isScalp ? "reversal" : undefined;
+  const scalpKind: "reversal" | "trend" | "jumping" | "sumesh" | "suresh" | "labhesh" | "burst" | undefined = logLine.includes("BURST SCALPING BUY") ? "burst" : logLine.includes("LABHESH SCALPING BUY") ? "labhesh" : logLine.includes("SURESH SCALPING BUY") ? "suresh" : logLine.includes("SUMESH SCALPING BUY") ? "sumesh" : logLine.includes("JUMPING SCALPING BUY") ? "jumping" : logLine.includes("TREND SCALPING BUY") ? "trend" : isScalp ? "reversal" : undefined;
   const armTrailing = isReEntry && trade.reEntryAsTrailingEnabled && trade.trailingAfterTargetEnabled;
 
   const initLogs = [
@@ -2733,7 +3047,7 @@ function updateActiveTradeBuy(symbol: string, entryPrice: string, logLine: strin
         minToHoldArmMode: "live" as const,
       } : {}),
 
-      scalpKind: isScalp ? (logLine.includes("JUMPING SCALPING BUY") ? "jumping" as const : logLine.includes("TREND SCALPING BUY") ? "trend" as const : "reversal" as const) : undefined,
+      scalpKind: isScalp ? (logLine.includes("BURST SCALPING BUY") ? "burst" as const : logLine.includes("LABHESH SCALPING BUY") ? "labhesh" as const : logLine.includes("SURESH SCALPING BUY") ? "suresh" as const : logLine.includes("SUMESH SCALPING BUY") ? "sumesh" as const : logLine.includes("JUMPING SCALPING BUY") ? "jumping" as const : logLine.includes("TREND SCALPING BUY") ? "trend" as const : "reversal" as const) : undefined,
 
 
 
@@ -4353,8 +4667,8 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
     // When configured (>0) it runs alongside the trade's card SL/trailing SL
     // (whichever breaches first exits): LTP must stay at/below the level for
     // the hold window before exiting.
-    const scalpSlPts = trade.scalpKind === "trend" ? trendScalpSlPoints : trade.scalpKind === "jumping" ? trendJumpSlPoints : trade.scalpKind === "reversal" ? liveReversalSlPoints : 0;
-    const scalpSlHold = trade.scalpKind === "trend" ? trendScalpSlHoldSec : trade.scalpKind === "jumping" ? trendJumpSlHoldSec : liveReversalSlHoldSec;
+    const scalpSlPts = trade.scalpKind === "trend" ? trendScalpSlPoints : trade.scalpKind === "jumping" ? trendJumpSlPoints : trade.scalpKind === "sumesh" ? sumeshSlPoints : trade.scalpKind === "suresh" ? sureshSlPoints : trade.scalpKind === "labhesh" ? labheshSlPoints : trade.scalpKind === "burst" ? burstSlPoints : trade.scalpKind === "reversal" ? liveReversalSlPoints : 0;
+    const scalpSlHold = trade.scalpKind === "trend" ? trendScalpSlHoldSec : trade.scalpKind === "jumping" ? trendJumpSlHoldSec : trade.scalpKind === "sumesh" ? sumeshSlHoldSec : trade.scalpKind === "suresh" ? sureshSlHoldSec : trade.scalpKind === "labhesh" ? labheshSlHoldSec : trade.scalpKind === "burst" ? burstSlHoldSec : liveReversalSlHoldSec;
     const scalpSlOn = trade.scalpKind !== undefined && scalpSlPts > 0;
     const scalpSlLevel = scalpSlOn ? entry - scalpSlPts : 0;
 
@@ -4442,7 +4756,7 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
     if (scalpSlOn) {
       const prevLogged = lastLoggedSlLevel[trade.symbol];
       if (prevLogged === undefined || Math.abs(prevLogged - scalpSlLevel) > 0.01) {
-        addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND" : trade.scalpKind === "jumping" ? "JUMPING" : "REVERSAL"} SCALP SL set at ₹${scalpSlLevel.toFixed(2)} (${scalpSlPts} pts below ₹${entry.toFixed(2)} entry, exits after ${scalpSlHold}s hold) at ${currentTime}`);
+        addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND" : trade.scalpKind === "jumping" ? "JUMPING" : trade.scalpKind === "sumesh" ? "SUMESH" : trade.scalpKind === "suresh" ? "SURESH" : trade.scalpKind === "labhesh" ? "LABHESH" : trade.scalpKind === "burst" ? "BURST" : "REVERSAL"} SCALP SL set at ₹${scalpSlLevel.toFixed(2)} (${scalpSlPts} pts below ₹${entry.toFixed(2)} entry, exits after ${scalpSlHold}s hold) at ${currentTime}`);
         lastLoggedSlLevel[trade.symbol] = scalpSlLevel;
       }
     } else {
@@ -4574,7 +4888,7 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
       if (!trailingArmedPositions.has(positionKey)) {
         if (minTargetArmPrice >= activationLevel) {
           trailingArmedPositions.add(positionKey);
-          addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}Minimum target armed at ₹${minTargetArmPrice.toFixed(2)} (activation: ₹${activationLevel.toFixed(2)}${trade.scalpKind !== undefined && scalpingMinTargetHoldSec > 0 ? `, exits after ${scalpingMinTargetHoldSec}s hold below ₹${trailLevel.toFixed(2)}` : ""}) at ${currentTime}`);
+          addLogToActive(trade.symbol, `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "sumesh" ? "SUMESH SCALP " : trade.scalpKind === "suresh" ? "SURESH SCALP " : trade.scalpKind === "labhesh" ? "LABHESH SCALP " : trade.scalpKind === "burst" ? "BURST SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}Minimum target armed at ₹${minTargetArmPrice.toFixed(2)} (activation: ₹${activationLevel.toFixed(2)}${trade.scalpKind !== undefined && scalpingMinTargetHoldSec > 0 ? `, exits after ${scalpingMinTargetHoldSec}s hold below ₹${trailLevel.toFixed(2)}` : ""}) at ${currentTime}`);
           persistState();
         }
       } else {
@@ -4604,14 +4918,14 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
               triggeredPositions.add(positionKey);
               trailingArmedPositions.delete(positionKey);
               delete minTargetHoldStart[positionKey];
-              completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} (held ≥${scalpingMinTargetHoldSec}s below floor ₹${minTargetFloor.toFixed(2)}) at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
+              completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "sumesh" ? "SUMESH SCALP " : trade.scalpKind === "suresh" ? "SURESH SCALP " : trade.scalpKind === "labhesh" ? "LABHESH SCALP " : trade.scalpKind === "burst" ? "BURST SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} (held ≥${scalpingMinTargetHoldSec}s below floor ₹${minTargetFloor.toFixed(2)}) at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
               continue;
             }
           } else {
             const exitPrice = Math.min(minTargetTriggerPrice, minTargetFloor);
             triggeredPositions.add(positionKey);
             trailingArmedPositions.delete(positionKey);
-            completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
+            completeCycleWithoutExit(trade.symbol, String(exitPrice), `${trade.scalpKind === "trend" ? "TREND SCALP " : trade.scalpKind === "jumping" ? "JUMPING SCALP " : trade.scalpKind === "sumesh" ? "SUMESH SCALP " : trade.scalpKind === "suresh" ? "SURESH SCALP " : trade.scalpKind === "labhesh" ? "LABHESH SCALP " : trade.scalpKind === "burst" ? "BURST SCALP " : trade.scalpKind === "reversal" ? "REVERSAL SCALP " : ""}${useReEntryMinTarget ? "ReEntry " : ""}${effectiveMinTrailing ? "TRAILING MIN TARGET" : "MINIMUM TARGET"} hit for ₹${exitPrice.toFixed(2)} at ${currentTime}${pxSrc(useCloseForMinTrigger)}`);
             continue;
           }
         } else {
@@ -4681,7 +4995,7 @@ function handleLtpMonitoring(ltpMap: Record<string, number>) {
           triggeredPositions.add(positionKey);
           trailingArmedPositions.delete(positionKey);
           delete scalpSlHoldStart[positionKey];
-          completeCycleWithoutExit(trade.symbol, String(ltp), `${trade.scalpKind === "trend" ? "TREND" : trade.scalpKind === "jumping" ? "JUMPING" : "REVERSAL"} SCALP SL hit for ₹${ltp.toFixed(2)} (held ≥${scalpSlHold}s below SL ₹${scalpSlLevel.toFixed(2)}) at ${currentTime} (LTP)`);
+          completeCycleWithoutExit(trade.symbol, String(ltp), `${trade.scalpKind === "trend" ? "TREND" : trade.scalpKind === "jumping" ? "JUMPING" : trade.scalpKind === "sumesh" ? "SUMESH" : trade.scalpKind === "suresh" ? "SURESH" : trade.scalpKind === "labhesh" ? "LABHESH" : trade.scalpKind === "burst" ? "BURST" : "REVERSAL"} SCALP SL hit for ₹${ltp.toFixed(2)} (held ≥${scalpSlHold}s below SL ₹${scalpSlLevel.toFixed(2)}) at ${currentTime} (LTP)`);
           continue;
         }
       } else {
@@ -4736,7 +5050,7 @@ const scalpDogStatus: Record<string, "initiated" | "ready" | "notReady"> = {};
 const scalpDogNotReadyReason: Record<string, string> = {};
 
 function reportScalpDogStatus(ltpMap: Record<string, number>) {
-  const armed = watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled);
+  const armed = watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled || sumeshEnabled || sureshEnabled);
   const watchList = armed
     ? [
         ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false),
@@ -4755,8 +5069,10 @@ function reportScalpDogStatus(ltpMap: Record<string, number>) {
   if (!nifty.prevCandle || !nifty.currentCandle) reason = "NIFTY 50 feed not loaded (0 candles)";
   else if (!Number.isFinite(nifty.ltp) || nifty.ltp <= 0) reason = "NIFTY 50 LTP unavailable";
   else if ((trendScalpEnabled || trendJumpEnabled) && n < TREND_EMA_SLOW) reason = `only ${n} NIFTY candles — EMA${TREND_EMA_SLOW} strategies need ${TREND_EMA_SLOW}`;
+  else if (sumeshEnabled && n < SUMESH_TF_MIN * 2) reason = `only ${n} NIFTY candles — Sumesh needs ${SUMESH_TF_MIN * 2} for 2 completed 5-min bars`;
+  else if (sureshEnabled && n < SUMESH_TF_MIN) reason = `only ${n} NIFTY candles — Suresh needs ${SUMESH_TF_MIN} for 1 completed 5-min bar`;
 
-  const strategies = [liveReversalEnabled && "Live Reversal", trendScalpEnabled && "Trend Following", trendJumpEnabled && "Trend Jumping"].filter(Boolean).join(" + ");
+  const strategies = [liveReversalEnabled && "Live Reversal", trendScalpEnabled && "Trend Following", trendJumpEnabled && "Trend Jumping", sumeshEnabled && "Sumesh Scalp", sureshEnabled && "Suresh Scalp", labheshEnabled && "Labhesh Scalp", burstEnabled && "Burst Entry"].filter(Boolean).join(" + ");
   const log = (sym: string, msg: string) => {
     console.log(`[scalp-dog] ${sym}: ${msg}`);
     if (waitingTrades.some((w) => w.symbol === sym)) addLogToWaiting(sym, msg);
@@ -4789,8 +5105,8 @@ function checkScalpingWatchdog(ltpMap: Record<string, number>) {
   if (!watchdogEnabled || !scalpingEnabled || !liveReversalEnabled) return;
 
   const scalpWatchList = [
-    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false),
-    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false),
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
   ];
   if (scalpWatchList.length === 0) return;
 
@@ -5243,6 +5559,10 @@ function niftyPrevDayOhlc(
   for (const c of candles) {
     const date = String(c.time).slice(0, 10);
     if (date >= today) continue;
+    // Session candles only (09:00–15:29) — after-close candles carry the
+    // post-close value and would corrupt the previous-day close.
+    const hm = String(c.time).slice(11, 16);
+    if (hm < "09:00" || hm > "15:29") continue;
     const d = days.get(date);
     if (!d) days.set(date, { high: c.high, low: c.low, close: c.close });
     else { d.high = Math.max(d.high, c.high); d.low = Math.min(d.low, c.low); d.close = c.close; }
@@ -5396,14 +5716,15 @@ function emaTangleVetoReason(completedCandles: { close: number }[]): string | nu
 const TREND_EMA_FAST = 5;
 const TREND_EMA_SLOW = 15;
 const TREND_BREAK_MIN_SEC = 5;
-const TREND_BREAK_MAX_SEC = 45;
+const TREND_BREAK_MAX_SEC = 30;
+const TREND_BREAK_BUFFER_PTS = 5;
 
 function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
   if (!watchdogEnabled || !scalpingEnabled || !trendScalpEnabled) return;
 
   const watchList = [
-    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false),
-    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false),
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
   ];
   if (watchList.length === 0) return;
 
@@ -5533,7 +5854,7 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
 
   // ── CE: uptrend resumption — break above the red setup candle's high ──
   if (trendArmCE && elapsedSec >= TREND_BREAK_MIN_SEC) {
-    if (niftyLtp > trendArmCE.level) {
+    if (niftyLtp >= trendArmCE.level + TREND_BREAK_BUFFER_PTS) {
       if (trendHoldStartCE == null && elapsedSec <= TREND_BREAK_MAX_SEC) {
         trendHoldStartCE = elapsedSec;
       }
@@ -5558,7 +5879,7 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
             continue;
           }
 
-          const logMsg = `WATCHDOG TREND SCALPING BUY (CE — NIFTY uptrend EMA${TREND_EMA_FAST} ${emaFast.toFixed(1)} > EMA${TREND_EMA_SLOW} ${emaSlow.toFixed(1)}; break above ${trendArmCE.level.toFixed(1)} held ${elapsedSec - trendHoldStartCE}s; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+          const logMsg = `WATCHDOG TREND SCALPING BUY (CE — NIFTY uptrend EMA${TREND_EMA_FAST} ${emaFast.toFixed(1)} > EMA${TREND_EMA_SLOW} ${emaSlow.toFixed(1)}; break +${TREND_BREAK_BUFFER_PTS} pts above ${trendArmCE.level.toFixed(1)} held ${elapsedSec - trendHoldStartCE}s; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
           console.log(`[trend-scalp] Triggering BUY for ${t.symbol} — ${logMsg}`);
           if (waitingTrades.some((w) => w.symbol === t.symbol)) {
             activateWaitingTrade(t.symbol, String(optLtp), logMsg);
@@ -5572,13 +5893,13 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
         }
       }
     } else {
-      trendHoldStartCE = null; // fell back below the level — hold resets
+      trendHoldStartCE = null; // fell back below the buffered level — hold resets
     }
   }
 
   // ── PE: downtrend resumption — break below the green setup candle's low ──
   if (trendArmPE && elapsedSec >= TREND_BREAK_MIN_SEC) {
-    if (niftyLtp < trendArmPE.level) {
+    if (niftyLtp <= trendArmPE.level - TREND_BREAK_BUFFER_PTS) {
       if (trendHoldStartPE == null && elapsedSec <= TREND_BREAK_MAX_SEC) {
         trendHoldStartPE = elapsedSec;
       }
@@ -5603,7 +5924,7 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
             continue;
           }
 
-          const logMsg = `WATCHDOG TREND SCALPING BUY (PE — NIFTY downtrend EMA${TREND_EMA_FAST} ${emaFast.toFixed(1)} < EMA${TREND_EMA_SLOW} ${emaSlow.toFixed(1)}; break below ${trendArmPE.level.toFixed(1)} held ${elapsedSec - trendHoldStartPE}s; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+          const logMsg = `WATCHDOG TREND SCALPING BUY (PE — NIFTY downtrend EMA${TREND_EMA_FAST} ${emaFast.toFixed(1)} < EMA${TREND_EMA_SLOW} ${emaSlow.toFixed(1)}; break −${TREND_BREAK_BUFFER_PTS} pts below ${trendArmPE.level.toFixed(1)} held ${elapsedSec - trendHoldStartPE}s; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
           console.log(`[trend-scalp] Triggering BUY for ${t.symbol} — ${logMsg}`);
           if (waitingTrades.some((w) => w.symbol === t.symbol)) {
             activateWaitingTrade(t.symbol, String(optLtp), logMsg);
@@ -5617,7 +5938,7 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
         }
       }
     } else {
-      trendHoldStartPE = null; // fell back above the level — hold resets
+      trendHoldStartPE = null; // fell back above the buffered level — hold resets
     }
   }
 }
@@ -5633,12 +5954,40 @@ function checkTrendScalpWatchdog(ltpMap: Record<string, number>) {
 // moment NIFTY LTP crosses the level — no hold duration required.
 const JUMP_CANDLE_COUNT = 3;
 
+// Latched liquidity hold for Trend Jumping (Respect Liquidity).
+let jumpLiqHold: LiqHold | null = null;
+function jumpLiqBlocked(
+  side: "CE" | "PE",
+  ltp: number,
+  completedCandles: NiftyCandle[],
+  candleTime: string,
+  watchList: { symbol: string }[]
+): boolean {
+  if (!trendJumpLiqEnabled) { jumpLiqHold = null; return false; }
+  const bucketKey = sumeshBucketStart(candleTime);
+  const fiveMin = resampleNifty5Min(completedCandles);
+  const tail = fiveMin[fiveMin.length - 1];
+  const done = bucketKey && tail && tail.time === bucketKey ? fiveMin.slice(0, -1) : fiveMin;
+  const g = liquidityGate(side, ltp, trendJumpLiqBufUp, trendJumpLiqBufDown, done, jumpLiqHold);
+  jumpLiqHold = g.hold;
+  if (!g.blocked) return false;
+  const clearAt = side === "CE" ? g.blockedAt! + trendJumpLiqBufUp : g.blockedAt! - trendJumpLiqBufDown;
+  const msg = `TREND JUMP held — liquidity ${side === "CE" ? "swing-high" : "swing-low"} ${g.blockedAt!.toFixed(1)} within −${trendJumpLiqBufDown}/+${trendJumpLiqBufUp} pts of ${ltp.toFixed(1)}; holds until ${clearAt.toFixed(1)}`;
+  console.log(`[trend-jump] ${msg}`);
+  for (const t of watchList) {
+    if (!t.symbol.endsWith(side)) continue;
+    if (waitingTrades.some((w) => w.symbol === t.symbol)) addLogToWaiting(t.symbol, msg);
+    else addLogToActive(t.symbol, msg);
+  }
+  return true;
+}
+
 function checkTrendJumpWatchdog(ltpMap: Record<string, number>) {
   if (!watchdogEnabled || !scalpingEnabled || !trendJumpEnabled) return;
 
   const watchList = [
-    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false),
-    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false),
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
   ];
   if (watchList.length === 0) return;
 
@@ -5731,7 +6080,7 @@ function checkTrendJumpWatchdog(ltpMap: Record<string, number>) {
   if (lastTrendJumpCandleTime === candleTime) return; // already fired this candle
 
   // ── CE: break above the 3-candle high → BUY CE (fires on first touch) ──
-  if (jumpArmCE && niftyLtp > jumpArmCE.level) {
+  if (jumpArmCE && niftyLtp > jumpArmCE.level && !jumpLiqBlocked("CE", niftyLtp, completedCandles, candleTime, watchList)) {
     for (const t of watchList) {
       if (!t.symbol.endsWith("CE")) continue;
       const hist = symbolPriceHistory[t.symbol] || [];
@@ -5762,12 +6111,13 @@ function checkTrendJumpWatchdog(ltpMap: Record<string, number>) {
       lastTrendJumpCandleTime = candleTime;
       jumpArmCE = null;
       jumpArmPE = null;
+      jumpLiqHold = null;
       break;
     }
   }
 
   // ── PE: break below the 3-candle low → BUY PE (fires on first touch) ──
-  if (jumpArmPE && niftyLtp < jumpArmPE.level) {
+  if (jumpArmPE && niftyLtp < jumpArmPE.level && !jumpLiqBlocked("PE", niftyLtp, completedCandles, candleTime, watchList)) {
     for (const t of watchList) {
       if (!t.symbol.endsWith("PE")) continue;
       const hist = symbolPriceHistory[t.symbol] || [];
@@ -5798,8 +6148,858 @@ function checkTrendJumpWatchdog(ltpMap: Record<string, number>) {
       lastTrendJumpCandleTime = candleTime;
       jumpArmCE = null;
       jumpArmPE = null;
+      jumpLiqHold = null;
       break;
     }
+  }
+}
+
+// ─── Sumesh Scalp Engine ───
+// 5-minute momentum follow-through on the NIFTY feed. Two gates per live
+// 5-min candle:
+//   3rd-candle gate — two consecutive same-direction 5-min candles, each with
+//     a body ≥ sumeshMinBody points, arm the next 5-min candle. During that
+//     live candle, once NIFTY runs sumeshTriggerPts past the candle's open in
+//     the same direction → BUY.
+//   2nd-candle gate — the last completed 5-min candle alone has a body ≥
+//     sumeshMinBody points. During the live "second" candle, once NIFTY runs
+//     sumeshMinBody2 + sumeshTriggerPts past that candle's open in the same
+//     direction → BUY immediately, no 3rd-candle wait.
+// CE on up-momentum, PE on down-momentum. Fires once per 5-min candle; option
+// confirms via premium % off the baseline recorded when the live candle opened.
+const SUMESH_TF_MIN = 5;
+
+type SumeshArm = { side: "CE" | "PE"; bucketTime: string; open: number; baseline: Record<string, number>; gate2: boolean; gate3: boolean };
+let sumeshArm: SumeshArm | null = null;
+// After a BUY, stay disarmed until an opposite-colour 5-min candle completes.
+let sumeshCooldown: { side: "CE" | "PE"; bucket: string } | null = null;
+let lastSumeshSeenBucket = "";
+let lastSumeshFiredBucket = "";
+
+// Check if a "YYYY-MM-DD HH:MM" time string is within market hours (09:15 - 15:30 IST)
+function isWithinMarketHoursString(timeStr: string): boolean {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})/.exec(timeStr);
+  if (!m) return false;
+  const hh = Number(m[2]);
+  const mm = Number(m[3]);
+  const minutesOfDay = hh * 60 + mm;
+  const marketOpen = 9 * 60 + 15; // 09:15
+  const marketClose = 15 * 60 + 30; // 15:30
+  return minutesOfDay >= marketOpen && minutesOfDay <= marketClose;
+}
+
+// Floor a "YYYY-MM-DD HH:MM" candle time to its 5-minute bucket start.
+function sumeshBucketStart(timeStr: string): string | null {
+  const m = /^(\d{4}-\d{2}-\d{2}) (\d{2}):(\d{2})/.exec(timeStr);
+  if (!m) return null;
+  const floored = String(Math.floor(Number(m[3]) / SUMESH_TF_MIN) * SUMESH_TF_MIN).padStart(2, "0");
+  return `${m[1]} ${m[2]}:${floored}`;
+}
+
+function resampleNifty5Min(candles: NiftyCandle[]): NiftyCandle[] {
+  const out: NiftyCandle[] = [];
+  for (const c of candles) {
+    // Filter pre-market candles (before 09:15 IST) from liquidity calculations
+    if (!isWithinMarketHoursString(c.time)) continue;
+    const key = sumeshBucketStart(c.time);
+    if (!key) continue;
+    const last = out[out.length - 1];
+    if (last && last.time === key) {
+      last.high = Math.max(last.high, c.high);
+      last.low = Math.min(last.low, c.low);
+      last.close = c.close;
+    } else {
+      out.push({ time: key, open: c.open, high: c.high, low: c.low, close: c.close });
+    }
+  }
+  return out;
+}
+
+// Latched liquidity hold per scalp — once the trigger lands inside a
+// liquidity band it stays held until price clears the level + buffer.
+type LiqHold = { side: "CE" | "PE"; level: number; lo: number; hi: number };
+let sumeshLiqHold: LiqHold | null = null;
+let labheshLiqHold: LiqHold | null = null;
+
+// Armed swing levels from 5-min candles — same math as computeLiquiditySwings
+// in strategy-chart.ts, kept local so lightweight-charts stays out of the
+// server bundle.
+type LiqLevel = { dir: "high" | "low"; level: number; edge: number; crossed: boolean };
+function scalpLiquidityLevels(candles: NiftyCandle[], length = 14): LiqLevel[] {
+  const n = candles.length;
+  const out: LiqLevel[] = [];
+  if (n === 0) return out;
+  const strict = (p: number, key: "high" | "low") => {
+    const v = candles[p][key];
+    for (let i = p - length; i <= p + length; i++) {
+      if (i === p) continue;
+      if (key === "high" ? candles[i][key] >= v : candles[i][key] <= v) return false;
+    }
+    return true;
+  };
+  type St = { top: number; btm: number; count: number; crossed: boolean };
+  const emit = (st: St | null, dir: "high" | "low") => {
+    if (!st) return;
+    out.push({ dir, level: dir === "high" ? st.top : st.btm, edge: dir === "high" ? st.btm : st.top, crossed: st.crossed });
+  };
+  let ph: St | null = null;
+  let pl: St | null = null;
+  for (let i = 0; i < n; i++) {
+    const p = i - length;
+    const newPH = p >= length && strict(p, "high");
+    const newPL = p >= length && strict(p, "low");
+    const lag = p >= 0 ? candles[p] : null;
+    if (ph) {
+      if (newPH) emit(ph, "high");
+      else if (lag && lag.low < ph.top && lag.high > ph.btm) ph.count++;
+    }
+    if (pl) {
+      if (newPL) emit(pl, "low");
+      else if (lag && lag.low < pl.top && lag.high > pl.btm) pl.count++;
+    }
+    if (newPH) {
+      const pc = candles[p];
+      ph = { top: pc.high, btm: Math.max(pc.open, pc.close), count: 0, crossed: false };
+    } else if (ph && !ph.crossed && candles[i].close > ph.top) ph.crossed = true;
+    if (newPL) {
+      const pc = candles[p];
+      pl = { top: Math.min(pc.open, pc.close), btm: pc.low, count: 0, crossed: false };
+    } else if (pl && !pl.crossed && candles[i].close < pl.btm) pl.crossed = true;
+  }
+  emit(ph, "high");
+  emit(pl, "low");
+  return out;
+}
+
+// Returns the updated hold + whether the trigger is blocked this tick.
+function liquidityGate(
+  side: "CE" | "PE",
+  ltp: number,
+  bufUp: number,
+  bufDown: number,
+  candles: NiftyCandle[],
+  hold: LiqHold | null
+): { hold: LiqHold | null; blocked: boolean; blockedAt: number | null } {
+  // Release when cleared past the far edge, or when price backs out of the
+  // band on the approach side (no longer standing at the wall).
+  if (hold && (hold.side !== side || ltp > hold.hi || ltp < hold.lo)) hold = null;
+  if (hold) return { hold, blocked: true, blockedAt: hold.level };
+  const dir = side === "CE" ? "high" : "low";
+  const bands = scalpLiquidityLevels(candles)
+    .filter((x) => x.dir === dir && !x.crossed)
+    .map((x) => ({
+      level: x.level,
+      // Hold zone = the swing's real wick zone (min 1 pt) + buffers.
+      lo: (dir === "high" ? Math.min(x.edge, x.level - 1) : x.level) - bufDown,
+      hi: (dir === "low" ? Math.max(x.edge, x.level + 1) : x.level) + bufUp,
+    }))
+    .filter((b) => ltp >= b.lo && ltp <= b.hi)
+    .sort((a, b) => Math.abs(ltp - a.level) - Math.abs(ltp - b.level));
+  const b = bands[0];
+  if (!b) return { hold: null, blocked: false, blockedAt: null };
+  return { hold: { side, level: b.level, lo: b.lo, hi: b.hi }, blocked: true, blockedAt: b.level };
+}
+
+
+// ── Liquidity rejection exit — Sumesh/Labhesh in-position trades only.
+// Once NIFTY touches the armed swing zone on the trade's side, exit if it
+// retreats rejExit pts back past the level's far edge (real rejection).
+const liqRejTouch: Record<string, { level: number; peak: number }> = {};
+function checkLiqRejectionExits(ltpMap: Record<string, number>) {
+  const trades = activeTrades.filter((t) =>
+    t.status === "ACTIVE" && t.inPosition &&
+    ((t.scalpKind === "sumesh" && sumeshLiqEnabled && sumeshLiqRejExit > 0) ||
+     (t.scalpKind === "labhesh" && labheshLiqEnabled && labheshLiqRejExit > 0) ||
+     (t.scalpKind === "jumping" && trendJumpLiqEnabled && trendJumpLiqRejExit > 0)));
+  for (const s of Object.keys(liqRejTouch)) {
+    if (!trades.some((t) => t.symbol === s)) delete liqRejTouch[s];
+  }
+  if (trades.length === 0) return;
+  const nst = getNiftyCandleState();
+  const ltp = nst.ltp;
+  if (!Number.isFinite(ltp) || ltp <= 0 || nst.completedCandles.length < 30) return;
+  const levels = scalpLiquidityLevels(resampleNifty5Min(nst.completedCandles));
+  for (const t of trades) {
+    const side: "CE" | "PE" = t.symbol.endsWith("CE") ? "CE" : "PE";
+    const rej = t.scalpKind === "sumesh" ? sumeshLiqRejExit : t.scalpKind === "jumping" ? trendJumpLiqRejExit : labheshLiqRejExit;
+    const dir = side === "CE" ? "high" : "low";
+    const st = liqRejTouch[t.symbol];
+    if (st && levels.some((x) => x.dir === dir && x.level === st.level && x.crossed)) {
+      delete liqRejTouch[t.symbol];
+    }
+    if (!liqRejTouch[t.symbol]) {
+      // Touch = price inside the wick zone, or poking up to rej pts past the line.
+      const hit = levels
+        .filter((x) => x.dir === dir && !x.crossed)
+        .filter((x) => {
+          const lo = dir === "high" ? Math.min(x.edge, x.level - 1) : x.level - rej;
+          const hi = dir === "low" ? Math.max(x.edge, x.level + 1) : x.level + rej;
+          return ltp >= lo && ltp <= hi;
+        })
+        .sort((a, b) => Math.abs(ltp - a.level) - Math.abs(ltp - b.level))[0];
+      if (hit) liqRejTouch[t.symbol] = { level: hit.level, peak: ltp };
+    }
+    const touch = liqRejTouch[t.symbol];
+    if (!touch) continue;
+    touch.peak = side === "CE" ? Math.max(touch.peak, ltp) : Math.min(touch.peak, ltp);
+    const lv = touch.level;
+    // Retreat measured from the level, or from the stall point if it never reached it.
+    const breach = side === "CE" ? ltp <= Math.min(lv, touch.peak) - rej : ltp >= Math.max(lv, touch.peak) + rej;
+    if (!breach) continue;
+    const optLtp = ltpMap[t.symbol];
+    if (!Number.isFinite(optLtp) || optLtp <= 0) continue;
+    const kind = t.scalpKind === "sumesh" ? "SUMESH" : t.scalpKind === "jumping" ? "JUMPING" : "LABHESH";
+    delete liqRejTouch[t.symbol];
+    const now = new Date().toLocaleTimeString("en-IN", { hour: "2-digit", minute: "2-digit", second: "2-digit", hour12: false });
+    completeCycleWithoutExit(t.symbol, String(optLtp),
+      `${kind} SCALP LIQ REJECT — NIFTY touched liquidity ${dir === "high" ? "swing-high" : "swing-low"} ${lv.toFixed(1)} then fell back ${rej} pts to ${ltp.toFixed(1)} at ${now}`);
+  }
+}
+
+function checkSumeshScalpWatchdog(ltpMap: Record<string, number>) {
+  if (!watchdogEnabled || !scalpingEnabled || !sumeshEnabled) return;
+
+  const watchList = [
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+  ];
+  if (watchList.length === 0) return;
+
+  const niftyState = getNiftyCandleState();
+  const { currentCandle, completedCandles } = niftyState;
+  const niftyLtp = niftyState.ltp;
+  if (!currentCandle) return;
+  if (!Number.isFinite(niftyLtp) || niftyLtp <= 0) return;
+  if (completedCandles.length < SUMESH_TF_MIN * 2) return;
+
+  const currentTime = new Date().toLocaleTimeString("en-GB", { hour12: false });
+
+  // Live 5-min bucket = the bucket the current 1-min candle belongs to.
+  const bucketKey = sumeshBucketStart(String(currentCandle.time));
+  if (!bucketKey) return;
+
+  const fiveMin = resampleNifty5Min(completedCandles);
+  const tailBar = fiveMin[fiveMin.length - 1];
+  const completedFiveMin = tailBar && tailBar.time === bucketKey ? fiveMin.slice(0, -1) : fiveMin;
+  if (completedFiveMin.length < 1) return;
+
+  // Live bucket open: the partial resampled bar's open if 1-min candles already
+  // completed inside this bucket, else the live 1-min candle's open.
+  const liveOpen = tailBar && tailBar.time === bucketKey ? tailBar.open : currentCandle.open;
+  if (!Number.isFinite(liveOpen)) return;
+
+  const logSym = (sym: string, msg: string) => {
+    if (waitingTrades.some((w) => w.symbol === sym)) addLogToWaiting(sym, msg);
+    else addLogToActive(sym, msg);
+  };
+
+  // Bucket rollover — evaluate the last two completed 5-min candles as setup.
+  if (lastSumeshSeenBucket !== bucketKey) {
+    lastSumeshSeenBucket = bucketKey;
+    sumeshArm = null;
+    sumeshLiqHold = null;
+
+    const n = completedFiveMin.length;
+    const c1 = n >= 2 ? completedFiveMin[n - 2] : null;
+    const c2 = completedFiveMin[n - 1];
+    // Pair roles: candle 1 must clear sumeshMinBody, candle 2 clears
+    // sumeshMinBody2. In the early gate the last completed candle plays the
+    // candle-1 role and the live candle plays candle-2.
+    const c2Up = c2.close - c2.open >= sumeshMinBody2;
+    const c2Dn = c2.open - c2.close >= sumeshMinBody2;
+    const c1Up = !!c1 && c1.close - c1.open >= sumeshMinBody;
+    const c1Dn = !!c1 && c1.open - c1.close >= sumeshMinBody;
+
+    // 3rd-candle gate: a completed same-direction pair arms the ±triggerPts gate.
+    const gate3 = (c1Up && c2Up) || (c1Dn && c2Dn);
+    // 2nd-candle gate: the last completed candle alone qualifies in the
+    // candle-1 role — a run of minBody2+triggerPts fires inside the live one.
+    const gate2 = c2.close - c2.open >= sumeshMinBody || c2.open - c2.close >= sumeshMinBody;
+
+    // Cooldown: after a BUY, no re-arm until an opposite-colour candle completes.
+    if (sumeshCooldown) {
+      const startIdx = completedFiveMin.findIndex((b) => b.time >= sumeshCooldown!.bucket);
+      const cooled = startIdx >= 0 && completedFiveMin.slice(startIdx).some((b) =>
+        sumeshCooldown!.side === "CE" ? b.close < b.open : b.close > b.open);
+      if (cooled) sumeshCooldown = null;
+    }
+
+    if (!sumeshCooldown && (gate2 || gate3)) {
+      const side = c2.close >= c2.open ? "CE" : "PE";
+      const dir = side === "CE" ? 1 : -1;
+      const baseline: Record<string, number> = {};
+      for (const t of watchList) {
+        if (!t.symbol.endsWith(side)) continue;
+        const p = ltpMap[t.symbol];
+        if (Number.isFinite(p) && p > 0) baseline[t.symbol] = p;
+      }
+      sumeshArm = { side, bucketTime: bucketKey, open: liveOpen, baseline, gate2, gate3 };
+      // When both gates armed, the ±triggerPts gate always reaches first, so
+      // only log the early gate when the pair didn't arm.
+      const armLog = gate3
+        ? `SUMESH SCALP armed (${side}) — 2 consecutive 5-min ${side === "CE" ? "green" : "red"} bodies ≥${sumeshMinBody}/${sumeshMinBody2} pts; trigger = ${side === "CE" ? "+" : "−"}${sumeshTriggerPts} pts off candle open ${liveOpen.toFixed(1)} → ${(liveOpen + dir * sumeshTriggerPts).toFixed(1)}`
+        : `SUMESH SCALP armed (${side}) — 5-min ${side === "CE" ? "green" : "red"} body ≥${sumeshMinBody} pts; early trigger (2nd-candle gate) = ${side === "CE" ? "+" : "−"}${(sumeshMinBody2 + sumeshTriggerPts).toFixed(1)} pts off candle open ${liveOpen.toFixed(1)} → ${(liveOpen + dir * (sumeshMinBody2 + sumeshTriggerPts)).toFixed(1)}`;
+      console.log(`[sumesh-scalp] ${armLog}`);
+      for (const t of watchList) {
+        if (!t.symbol.endsWith(side)) continue;
+        logSym(t.symbol, armLog);
+      }
+    }
+  }
+
+  if (!sumeshArm || sumeshArm.bucketTime !== bucketKey) return;
+  if (lastSumeshFiredBucket === bucketKey) return;
+
+  const dir = sumeshArm.side === "CE" ? 1 : -1;
+  const move = (niftyLtp - sumeshArm.open) * dir;
+  let gate: "g3" | "g2" | null = null;
+  let trigLevel = 0;
+  if (sumeshArm.gate3 && move >= sumeshTriggerPts) {
+    gate = "g3";
+    trigLevel = sumeshArm.open + dir * sumeshTriggerPts;
+  } else if (sumeshArm.gate2 && move >= sumeshMinBody2 + sumeshTriggerPts) {
+    gate = "g2";
+    trigLevel = sumeshArm.open + dir * (sumeshMinBody2 + sumeshTriggerPts);
+  }
+  if (!gate) return;
+
+  // Liquidity respect — a trigger landing within ±buf of an armed swing
+  // level on the trade side holds until price clears the level + buffer.
+  if (sumeshLiqEnabled) {
+    const g = liquidityGate(sumeshArm.side, niftyLtp, sumeshLiqBufUp,
+      sumeshLiqBufDown, completedFiveMin, sumeshLiqHold);
+    sumeshLiqHold = g.hold;
+    if (g.blocked) {
+      const clearAt = sumeshArm.side === "CE" ? g.blockedAt! + sumeshLiqBufUp : g.blockedAt! - sumeshLiqBufDown;
+      const msg = `SUMESH SCALP held — liquidity ${sumeshArm.side === "CE" ? "swing-high" : "swing-low"} ${g.blockedAt!.toFixed(1)} within −${sumeshLiqBufDown}/+${sumeshLiqBufUp} pts of ${niftyLtp.toFixed(1)}; holds until ${clearAt.toFixed(1)}`;
+      console.log(`[sumesh-scalp] ${msg}`);
+      for (const t of watchList) {
+        if (t.symbol.endsWith(sumeshArm.side)) logSym(t.symbol, msg);
+      }
+      return;
+    }
+  }
+
+  for (const t of watchList) {
+    if (!t.symbol.endsWith(sumeshArm.side)) continue;
+    const hist = symbolPriceHistory[t.symbol] || [];
+    const optLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+    if (!Number.isFinite(optLtp) || optLtp <= 0) continue;
+    if (hist.length >= 2 && optLtp < hist[hist.length - 2]) continue;
+
+    const base = sumeshArm.baseline[t.symbol];
+    const need = Number.isFinite(base) ? base * (1 + scalpingPremiumConfirmPct / 100) : Infinity;
+    if (optLtp < need) {
+      const reason = !Number.isFinite(base)
+        ? "no premium baseline at candle open"
+        : `premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% vs need +${scalpingPremiumConfirmPct}%`;
+      console.log(`[sumesh-scalp] ${t.symbol} skipped — option not confirming (${reason})`);
+      logSym(t.symbol, `SUMESH SCALP skipped — option not confirming (${reason})`);
+      continue;
+    }
+
+    const sign = sumeshArm.side === "CE" ? "+" : "−";
+    const why = gate === "g3"
+      ? `5-min momentum: 2 consecutive ${sumeshArm.side === "CE" ? "green" : "red"} bodies ≥${sumeshMinBody}/${sumeshMinBody2} pts; live candle hit ${trigLevel.toFixed(1)} (${sumeshArm.open.toFixed(1)} ${sign}${sumeshTriggerPts})`
+      : `5-min momentum: 2nd candle itself ran ${sign}${(sumeshMinBody2 + sumeshTriggerPts).toFixed(1)} pts off open ${sumeshArm.open.toFixed(1)} → hit ${trigLevel.toFixed(1)}, no 3rd-candle wait`;
+    const logMsg = `WATCHDOG SUMESH SCALPING BUY (${sumeshArm.side} — ${why} at ${niftyLtp.toFixed(1)}; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+    console.log(`[sumesh-scalp] Triggering BUY for ${t.symbol} — ${logMsg}`);
+    if (waitingTrades.some((w) => w.symbol === t.symbol)) {
+      activateWaitingTrade(t.symbol, String(optLtp), logMsg);
+    } else {
+      updateActiveTradeBuy(t.symbol, String(optLtp), logMsg, true);
+    }
+    lastSumeshFiredBucket = bucketKey;
+    sumeshCooldown = { side: sumeshArm.side, bucket: bucketKey };
+    sumeshArm = null;
+    sumeshLiqHold = null;
+    break;
+  }
+}
+
+// ─── Suresh Scalp Engine ───
+// Pivot-break momentum on 5-min NIFTY candles: a completed 5-min candle whose
+// body (≥ sureshMinBody pts) crosses a daily pivot level (P/R1/R2/R3/S1/S2/S3).
+//   Strong cross — ≥75% of the body lies beyond the level → arms the next
+//     5-min candle immediately.
+//   Weak cross — <75% beyond → the next candle decides:
+//     · same direction, body fully beyond the level → arms the candle after.
+//     · opposite direction but body fully beyond → waits once more; a same-
+//       direction candle then arms the following candle.
+//     · body not beyond the level, or a doji, or the re-confirmation candle
+//       fails → setup cancelled.
+// During an armed live candle, once NIFTY runs sureshTriggerPts past the
+// candle's open in the same direction, holds it for sureshHoldSec seconds, and
+// the break started within the first sureshMaxSec seconds → BUY (CE on upward
+// cross, PE on downward cross). Once per 5-min candle; option confirms via
+// premium % off the candle-open baseline.
+type SureshArm = {
+  side: "CE" | "PE";
+  bucketTime: string;
+  open: number;
+  trigLevel: number;
+  levelName: string;
+  levelPrice: number;
+  setupBody: number;
+  baseline: Record<string, number>;
+};
+type SureshPending = { side: "CE" | "PE"; levelName: string; levelPrice: number; setupBody: number; stage: 1 | 2 };
+let sureshArm: SureshArm | null = null;
+let sureshPending: SureshPending | null = null;
+let sureshHoldStart: number | null = null;
+let lastSureshSeenBucket = "";
+let lastSureshFiredBucket = "";
+
+function checkSureshScalpWatchdog(ltpMap: Record<string, number>) {
+  if (!watchdogEnabled || !scalpingEnabled || !sureshEnabled) return;
+
+  const watchList = [
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+  ];
+  if (watchList.length === 0) return;
+
+  const niftyState = getNiftyCandleState();
+  const { currentCandle, completedCandles } = niftyState;
+  const niftyLtp = niftyState.ltp;
+  if (!currentCandle) return;
+  if (!Number.isFinite(niftyLtp) || niftyLtp <= 0) return;
+  if (completedCandles.length < SUMESH_TF_MIN) return;
+
+  const currentTime = new Date().toLocaleTimeString("en-GB", { hour12: false });
+  const now = new Date();
+  // Seconds elapsed inside the current 5-min bucket (buckets anchor at :00/:05…
+  // same as sumeshBucketStart flooring).
+  const elapsedSec = (now.getMinutes() % SUMESH_TF_MIN) * 60 + now.getSeconds();
+
+  const bucketKey = sumeshBucketStart(String(currentCandle.time));
+  if (!bucketKey) return;
+
+  const fiveMin = resampleNifty5Min(completedCandles);
+  const tailBar = fiveMin[fiveMin.length - 1];
+  const completedFiveMin = tailBar && tailBar.time === bucketKey ? fiveMin.slice(0, -1) : fiveMin;
+  if (completedFiveMin.length < 1) return;
+
+  const liveOpen = tailBar && tailBar.time === bucketKey ? tailBar.open : currentCandle.open;
+  if (!Number.isFinite(liveOpen)) return;
+
+  const logSym = (sym: string, msg: string) => {
+    if (waitingTrades.some((w) => w.symbol === sym)) addLogToWaiting(sym, msg);
+    else addLogToActive(sym, msg);
+  };
+
+  // Bucket rollover — check if the just-completed 5-min candle crossed a pivot.
+  if (lastSureshSeenBucket !== bucketKey) {
+    lastSureshSeenBucket = bucketKey;
+    sureshArm = null;
+    sureshHoldStart = null;
+
+    const c1 = completedFiveMin[completedFiveMin.length - 1];
+    const prev = niftyPrevDayOhlc(completedCandles, bucketKey.slice(0, 10));
+    const levels = prev ? niftyPivotLevels(prev) : [];
+    const body = c1.close - c1.open;
+    let side: "CE" | "PE" | null = null;
+    let crossed: { name: string; price: number } | undefined;
+    if (body >= sureshMinBody) {
+      crossed = levels.find((l) => c1.open < l.price && c1.close > l.price);
+      if (crossed) side = "CE";
+    } else if (-body >= sureshMinBody) {
+      crossed = levels.find((l) => c1.open > l.price && c1.close < l.price);
+      if (crossed) side = "PE";
+    }
+
+    const armFor = (s: "CE" | "PE", levelName: string, levelPrice: number, setupBody: number, confirmClose: number | null) => {
+      const trigLevel = s === "CE" ? liveOpen + sureshTriggerPts : liveOpen - sureshTriggerPts;
+      const baseline: Record<string, number> = {};
+      for (const t of watchList) {
+        if (!t.symbol.endsWith(s)) continue;
+        const p = ltpMap[t.symbol];
+        if (Number.isFinite(p) && p > 0) baseline[t.symbol] = p;
+      }
+      sureshArm = { side: s, bucketTime: bucketKey, open: liveOpen, trigLevel, levelName, levelPrice, setupBody, baseline };
+      const armLog = confirmClose != null
+        ? `SURESH SCALP armed (${s}) — weak ${levelName} ${levelPrice.toFixed(1)} cross (body ${setupBody.toFixed(1)} pts, majority ${s === "CE" ? "below" : "above"}) confirmed by next candle close ${confirmClose.toFixed(1)}; trigger = ${s === "CE" ? "+" : "−"}${sureshTriggerPts} off open ${liveOpen.toFixed(1)} → ${trigLevel.toFixed(1)}, held ${sureshHoldSec}s within first ${sureshMaxSec}s`
+        : `SURESH SCALP armed (${s}) — 5-min candle body ${setupBody.toFixed(1)} pts crossed ${levelName} ${levelPrice.toFixed(1)}; trigger = ${s === "CE" ? "+" : "−"}${sureshTriggerPts} off open ${liveOpen.toFixed(1)} → ${trigLevel.toFixed(1)}, held ${sureshHoldSec}s within first ${sureshMaxSec}s`;
+      console.log(`[suresh-scalp] ${armLog}`);
+      for (const t of watchList) {
+        if (!t.symbol.endsWith(s)) continue;
+        logSym(t.symbol, armLog);
+      }
+    };
+
+    if (side && crossed) {
+      // Strong cross: ≥75% of the body beyond the level → arm next candle.
+      // Weak cross: defer to the confirmation candle(s).
+      const bodyLen = Math.abs(body);
+      const beyond = side === "CE" ? c1.close - crossed.price : crossed.price - c1.close;
+      const strong = beyond / bodyLen >= 0.75;
+      if (strong) {
+        sureshPending = null;
+        armFor(side, crossed.name, crossed.price, bodyLen, null);
+      } else {
+        sureshPending = { side, levelName: crossed.name, levelPrice: crossed.price, setupBody: bodyLen, stage: 1 };
+        const waitLog = `SURESH SCALP watching (${side}) — body ${bodyLen.toFixed(1)} pts crossed ${crossed.name} ${crossed.price.toFixed(1)} but <75% of body beyond; needs next candle ${side === "CE" ? "green" : "red"} with body fully ${side === "CE" ? "above" : "below"} ${crossed.price.toFixed(1)}`;
+        console.log(`[suresh-scalp] ${waitLog}`);
+        for (const t of watchList) {
+          if (t.symbol.endsWith(side)) logSym(t.symbol, waitLog);
+        }
+      }
+    } else if (sureshPending) {
+      const p = sureshPending;
+      const cBody = c1.close - c1.open;
+      const cDir: "CE" | "PE" | null = cBody > 0 ? "CE" : cBody < 0 ? "PE" : null;
+      const doji = Math.abs(cBody) < sureshMinBody;
+      const bodyBeyond = p.side === "CE" ? Math.min(c1.open, c1.close) > p.levelPrice : Math.max(c1.open, c1.close) < p.levelPrice;
+      const cancel = (why: string) => {
+        sureshPending = null;
+        const failLog = `SURESH SCALP cancelled (${p.side}) — ${why}`;
+        console.log(`[suresh-scalp] ${failLog}`);
+        for (const t of watchList) {
+          if (t.symbol.endsWith(p.side)) logSym(t.symbol, failLog);
+        }
+      };
+      if (!bodyBeyond) {
+        cancel(`candle body not fully ${p.side === "CE" ? "above" : "below"} ${p.levelName} ${p.levelPrice.toFixed(1)}`);
+      } else if (p.stage === 1 && cDir !== p.side && !doji) {
+        // Opposite-color candle holding beyond the level → one more chance:
+        // the next candle must complete in the trade direction.
+        p.stage = 2;
+        const waitLog = `SURESH SCALP watching (${p.side}) — ${p.side === "CE" ? "red" : "green"} candle held ${p.side === "CE" ? "above" : "below"} ${p.levelName} ${p.levelPrice.toFixed(1)}; waiting for a ${p.side === "CE" ? "green" : "red"} candle to arm`;
+        console.log(`[suresh-scalp] ${waitLog}`);
+        for (const t of watchList) {
+          if (t.symbol.endsWith(p.side)) logSym(t.symbol, waitLog);
+        }
+      } else if (cDir === p.side && !doji) {
+        sureshPending = null;
+        armFor(p.side, p.levelName, p.levelPrice, p.setupBody, c1.close);
+      } else {
+        cancel(`confirmation candle ${doji ? "doji-like (body <" + sureshMinBody + " pts)" : `closed ${p.side === "CE" ? "red" : "green"}`}`);
+      }
+    }
+  }
+
+  if (!sureshArm || sureshArm.bucketTime !== bucketKey) return;
+  if (lastSureshFiredBucket === bucketKey) return;
+
+  const broken = sureshArm.side === "CE" ? niftyLtp >= sureshArm.trigLevel : niftyLtp <= sureshArm.trigLevel;
+  if (!broken) {
+    sureshHoldStart = null;
+    return;
+  }
+  // Break must begin inside the first sureshMaxSec seconds of the candle;
+  // once begun it may finish its hold past that window.
+  if (sureshHoldStart == null && elapsedSec <= sureshMaxSec) sureshHoldStart = elapsedSec;
+  if (sureshHoldStart == null || elapsedSec - sureshHoldStart < sureshHoldSec) return;
+
+  for (const t of watchList) {
+    if (!t.symbol.endsWith(sureshArm.side)) continue;
+    const hist = symbolPriceHistory[t.symbol] || [];
+    const optLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+    if (!Number.isFinite(optLtp) || optLtp <= 0) continue;
+    if (hist.length >= 2 && optLtp < hist[hist.length - 2]) continue;
+
+    const base = sureshArm.baseline[t.symbol];
+    const need = Number.isFinite(base) ? base * (1 + scalpingPremiumConfirmPct / 100) : Infinity;
+    if (optLtp < need) {
+      const reason = !Number.isFinite(base)
+        ? "no premium baseline at candle open"
+        : `premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% vs need +${scalpingPremiumConfirmPct}%`;
+      console.log(`[suresh-scalp] ${t.symbol} skipped — option not confirming (${reason})`);
+      logSym(t.symbol, `SURESH SCALP skipped — option not confirming (${reason})`);
+      continue;
+    }
+
+    const logMsg = `WATCHDOG SURESH SCALPING BUY (${sureshArm.side} — 5-min candle body ${sureshArm.setupBody.toFixed(1)} pts crossed ${sureshArm.levelName} ${sureshArm.levelPrice.toFixed(1)}; live candle hit ${sureshArm.trigLevel.toFixed(1)} (${sureshArm.open.toFixed(1)} ${sureshArm.side === "CE" ? "+" : "−"}${sureshTriggerPts}) held ${elapsedSec - (sureshHoldStart ?? elapsedSec)}s at ${niftyLtp.toFixed(1)}; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+    console.log(`[suresh-scalp] Triggering BUY for ${t.symbol} — ${logMsg}`);
+    if (waitingTrades.some((w) => w.symbol === t.symbol)) {
+      activateWaitingTrade(t.symbol, String(optLtp), logMsg);
+    } else {
+      updateActiveTradeBuy(t.symbol, String(optLtp), logMsg, true);
+    }
+    lastSureshFiredBucket = bucketKey;
+    sureshArm = null;
+    break;
+  }
+}
+
+// ─── Labhesh Scalp Engine ───
+// 5-min NIFTY breakout: when the live 5-min candle breaks above the highest
+// high (wick included) of the previous labheshLookback completed 5-min candles
+// by labheshBreakPts points → BUY CE; a break below the lowest low by the same
+// margin → BUY PE. Either way the level must hold for labheshSustainSec
+// seconds. Fires once per 5-min candle; option confirms via premium % off the
+// baseline recorded when the live candle opened.
+type LabheshArm = { bucketTime: string; refHigh: number; refLow: number; trigUp: number; trigDn: number; baseline: Record<string, number> };
+let labheshArm: LabheshArm | null = null;
+let labheshSustainStart: number | null = null;
+let labheshSustainSide: "CE" | "PE" | null = null;
+let lastLabheshSeenBucket = "";
+// After a BUY, stay disarmed until an opposite-colour 5-min candle completes.
+let labheshCooldown: { side: "CE" | "PE"; bucket: string } | null = null;
+let lastLabheshFiredBucket = "";
+
+function checkLabheshScalpWatchdog(ltpMap: Record<string, number>) {
+  if (!watchdogEnabled || !scalpingEnabled || !labheshEnabled) return;
+
+  const watchList = [
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+  ];
+  if (watchList.length === 0) return;
+
+  const niftyState = getNiftyCandleState();
+  const { currentCandle, completedCandles } = niftyState;
+  const niftyLtp = niftyState.ltp;
+  if (!currentCandle) return;
+  if (!Number.isFinite(niftyLtp) || niftyLtp <= 0) return;
+
+  const currentTime = new Date().toLocaleTimeString("en-GB", { hour12: false });
+
+  const bucketKey = sumeshBucketStart(String(currentCandle.time));
+  if (!bucketKey) return;
+
+  const fiveMin = resampleNifty5Min(completedCandles);
+  const tailBar = fiveMin[fiveMin.length - 1];
+  const completedFiveMin = tailBar && tailBar.time === bucketKey ? fiveMin.slice(0, -1) : fiveMin;
+  if (completedFiveMin.length < 1) return;
+
+  const logSym = (sym: string, msg: string) => {
+    if (waitingTrades.some((w) => w.symbol === sym)) addLogToWaiting(sym, msg);
+    else addLogToActive(sym, msg);
+  };
+
+  // Bucket rollover — arm the live candle against the lookback high/low.
+  if (lastLabheshSeenBucket !== bucketKey) {
+    lastLabheshSeenBucket = bucketKey;
+    labheshArm = null;
+    labheshLiqHold = null;
+    labheshSustainStart = null;
+    labheshSustainSide = null;
+
+    // Cooldown: after a BUY, no re-arm until an opposite-colour candle completes.
+    if (labheshCooldown) {
+      const startIdx = completedFiveMin.findIndex((b) => b.time >= labheshCooldown!.bucket);
+      const cooled = startIdx >= 0 && completedFiveMin.slice(startIdx).some((b) =>
+        labheshCooldown!.side === "CE" ? b.close < b.open : b.close > b.open);
+      if (cooled) labheshCooldown = null;
+    }
+    if (labheshCooldown) return;
+
+    const lookBars = completedFiveMin.slice(-labheshLookback);
+    const refHigh = Math.max(...lookBars.map((b) => b.high));
+    const refLow = Math.min(...lookBars.map((b) => b.low));
+    const trigUp = refHigh + labheshBreakPts;
+    const trigDn = refLow - labheshBreakPts;
+    const baseline: Record<string, number> = {};
+    for (const t of watchList) {
+      const p = ltpMap[t.symbol];
+      if (Number.isFinite(p) && p > 0) baseline[t.symbol] = p;
+    }
+    labheshArm = { bucketTime: bucketKey, refHigh, refLow, trigUp, trigDn, baseline };
+    const armLog = `LABHESH SCALP armed — break ${lookBars.length}-candle high ${refHigh.toFixed(1)} by +${labheshBreakPts} pts → ${trigUp.toFixed(1)} (CE) or low ${refLow.toFixed(1)} by −${labheshBreakPts} pts → ${trigDn.toFixed(1)} (PE), sustained ${labheshSustainSec}s`;
+    console.log(`[labhesh-scalp] ${armLog}`);
+    for (const t of watchList) logSym(t.symbol, armLog);
+  }
+
+  if (!labheshArm || labheshArm.bucketTime !== bucketKey) return;
+  if (lastLabheshFiredBucket === bucketKey) return;
+
+  // Sustain check — timer resets whenever LTP comes back inside the band or
+  // flips to the other side.
+  const sideNow = niftyLtp >= labheshArm.trigUp ? "CE" as const : niftyLtp <= labheshArm.trigDn ? "PE" as const : null;
+  if (!sideNow) {
+    labheshSustainStart = null;
+    labheshSustainSide = null;
+    return;
+  }
+  if (labheshSustainSide !== sideNow) {
+    labheshSustainSide = sideNow;
+    labheshSustainStart = Date.now();
+  }
+  if (Date.now() - labheshSustainStart! < labheshSustainSec * 1000) return;
+
+  // Liquidity respect — same ±buf hold rule as Sumesh.
+  if (labheshLiqEnabled) {
+    const g = liquidityGate(sideNow, niftyLtp, labheshLiqBufUp,
+      labheshLiqBufDown, completedFiveMin, labheshLiqHold);
+    labheshLiqHold = g.hold;
+    if (g.blocked) {
+      const clearAt = sideNow === "CE" ? g.blockedAt! + labheshLiqBufUp : g.blockedAt! - labheshLiqBufDown;
+      const msg = `LABHESH SCALP held — liquidity ${sideNow === "CE" ? "swing-high" : "swing-low"} ${g.blockedAt!.toFixed(1)} within −${labheshLiqBufDown}/+${labheshLiqBufUp} pts of ${niftyLtp.toFixed(1)}; holds until ${clearAt.toFixed(1)}`;
+      console.log(`[labhesh-scalp] ${msg}`);
+      for (const t of watchList) {
+        if (t.symbol.endsWith(sideNow)) logSym(t.symbol, msg);
+      }
+      return;
+    }
+  }
+
+  for (const t of watchList) {
+    if (!t.symbol.endsWith(sideNow)) continue;
+    const hist = symbolPriceHistory[t.symbol] || [];
+    const optLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+    if (!Number.isFinite(optLtp) || optLtp <= 0) continue;
+    if (hist.length >= 2 && optLtp < hist[hist.length - 2]) continue;
+
+    const base = labheshArm.baseline[t.symbol];
+    const need = Number.isFinite(base) ? base * (1 + scalpingPremiumConfirmPct / 100) : Infinity;
+    if (optLtp < need) {
+      const reason = !Number.isFinite(base)
+        ? "no premium baseline at candle open"
+        : `premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% vs need +${scalpingPremiumConfirmPct}%`;
+      console.log(`[labhesh-scalp] ${t.symbol} skipped — option not confirming (${reason})`);
+      logSym(t.symbol, `LABHESH SCALP skipped — option not confirming (${reason})`);
+      continue;
+    }
+
+    const brokeWhat = sideNow === "CE"
+      ? `broke ${labheshLookback}-candle high ${labheshArm.refHigh.toFixed(1)} by +${labheshBreakPts} pts`
+      : `broke ${labheshLookback}-candle low ${labheshArm.refLow.toFixed(1)} by −${labheshBreakPts} pts`;
+    const logMsg = `WATCHDOG LABHESH SCALPING BUY (${sideNow} — live candle ${brokeWhat}, sustained ${labheshSustainSec}s at ${niftyLtp.toFixed(1)}; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+    console.log(`[labhesh-scalp] Triggering BUY for ${t.symbol} — ${logMsg}`);
+    if (waitingTrades.some((w) => w.symbol === t.symbol)) {
+      activateWaitingTrade(t.symbol, String(optLtp), logMsg);
+    } else {
+      updateActiveTradeBuy(t.symbol, String(optLtp), logMsg, true);
+    }
+    lastLabheshFiredBucket = bucketKey;
+    labheshCooldown = { side: sideNow, bucket: bucketKey };
+    labheshArm = null;
+    labheshLiqHold = null;
+    break;
+  }
+}
+
+// ─── Burst Entry Engine ───
+// 1-min NIFTY velocity scalp: within the live 1-min candle, any stretch
+// (from any point of its life, tick prices only — no wicks) where the price
+// moves burstMinBody pts within minBody×rateSec/ratePts seconds qualifies.
+// The next burstNextPts pts must then arrive at that measured pace or
+// faster — but never needs to beat 1 pt/sec → BUY in the candle's direction.
+// Fires once per 1-min candle. Option confirms via premium % off its price
+// at the moment leg-1 qualified.
+type BurstState = { bucket: string; side: "CE" | "PE"; open: number; leg1Ms: number; bucketStartMs: number; baseline: Record<string, number> };
+let burstState: BurstState | null = null;
+let burstTicks: { ms: number; p: number }[] = [];
+let lastBurstSeenBucket = "";
+let lastBurstFiredBucket = "";
+
+function checkBurstScalpWatchdog(ltpMap: Record<string, number>) {
+  if (!watchdogEnabled || !scalpingEnabled || !burstEnabled) return;
+
+  const watchList = [
+    ...waitingTrades.filter((t) => scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+    ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition && scalpingSymbols[t.symbol] !== false && scalpTimeOk(t)),
+  ];
+  if (watchList.length === 0) return;
+
+  const niftyState = getNiftyCandleState();
+  const { currentCandle, completedCandles } = niftyState;
+  const niftyLtp = niftyState.ltp;
+  if (!currentCandle) return;
+  if (!Number.isFinite(niftyLtp) || niftyLtp <= 0) return;
+  const liveOpen = currentCandle.open;
+  if (!Number.isFinite(liveOpen)) return;
+
+  const currentTime = new Date().toLocaleTimeString("en-GB", { hour12: false });
+  const bucketKey = String(currentCandle.time);
+
+  const logSym = (sym: string, msg: string) => {
+    if (waitingTrades.some((w) => w.symbol === sym)) addLogToWaiting(sym, msg);
+    else addLogToActive(sym, msg);
+  };
+
+  // Bucket rollover — reset per-candle state and the tick window.
+  if (lastBurstSeenBucket !== bucketKey) {
+    lastBurstSeenBucket = bucketKey;
+    burstState = null;
+    burstTicks = [];
+  }
+  // Leg 1 — any stretch inside the live candle where the price moved
+  // burstMinBody pts within minBody×rateSec/ratePts seconds, measured
+  // between tick prices (no wicks). Direction sets the trade side.
+  if (!burstState) {
+    const nowMs = Date.now();
+    const winMs = burstMinBody * burstRateSec / burstRatePts * 1000;
+    let ref: { ms: number; p: number } | null = null;
+    for (const t of burstTicks) {
+      const dt = nowMs - t.ms;
+      if (dt <= 0 || dt > winMs) continue;
+      if (Math.abs(niftyLtp - t.p) >= burstMinBody) { ref = t; break; }
+    }
+    burstTicks.push({ ms: nowMs, p: niftyLtp });
+    if (!ref) return;
+    const side = niftyLtp > ref.p ? ("CE" as const) : ("PE" as const);
+    const leg1Ms = nowMs;
+    const dir = side === "CE" ? 1 : -1;
+    const requiredPace = Math.min(burstMinBody / (leg1Ms - ref.ms), 1 / 1000);
+    const allowedLeg2Sec = burstNextPts / (requiredPace * 1000);
+    const baseline: Record<string, number> = {};
+    for (const t of watchList) {
+      if (!t.symbol.endsWith(side)) continue;
+      const p = ltpMap[t.symbol];
+      if (Number.isFinite(p) && p > 0) baseline[t.symbol] = p;
+    }
+    burstState = { bucket: bucketKey, side, open: ref.p, leg1Ms, bucketStartMs: ref.ms, baseline };
+    const trigLevel = ref.p + dir * (burstMinBody + burstNextPts);
+    const armLog = `BURST SCALP armed (${side}) — price moved ${burstMinBody} pts in ${(leg1Ms - ref.ms) / 1000}s; next ${burstNextPts} pts within ~${Math.ceil(allowedLeg2Sec)}s → ${trigLevel.toFixed(1)}`;
+    console.log(`[burst-scalp] ${armLog}`);
+    for (const t of watchList) {
+      if (t.symbol.endsWith(side)) logSym(t.symbol, armLog);
+    }
+    return;
+  }
+
+  if (burstState.bucket !== bucketKey) return;
+  if (lastBurstFiredBucket === bucketKey) return;
+
+  // Leg 2 — +burstNextPts more, at leg-1 pace or faster.
+  const dir = burstState.side === "CE" ? 1 : -1;
+  const move = (niftyLtp - burstState.open) * dir;
+  if (move < burstMinBody + burstNextPts) return;
+  const leg1Pace = burstMinBody / (burstState.leg1Ms - burstState.bucketStartMs);
+  const requiredPace = Math.min(leg1Pace, 1 / 1000); // same pace or faster, capped at 1 pt/sec
+  const allowedMs = burstNextPts / requiredPace;
+  const leg2Ms = Date.now() - burstState.leg1Ms;
+  if (leg2Ms > allowedMs) {
+    const dieLog = `BURST SCALP expired (${burstState.side}) — +${burstNextPts} pts took ${(leg2Ms / 1000).toFixed(0)}s vs allowed ~${(allowedMs / 1000).toFixed(0)}s`;
+    console.log(`[burst-scalp] ${dieLog}`);
+    for (const t of watchList) {
+      if (t.symbol.endsWith(burstState!.side)) logSym(t.symbol, dieLog);
+    }
+    burstState = null;
+    return;
+  }
+
+  for (const t of watchList) {
+    if (!t.symbol.endsWith(burstState.side)) continue;
+    const hist = symbolPriceHistory[t.symbol] || [];
+    const optLtp = ltpMap[t.symbol] ?? (hist.length > 0 ? hist[hist.length - 1] : NaN);
+    if (!Number.isFinite(optLtp) || optLtp <= 0) continue;
+    if (hist.length >= 2 && optLtp < hist[hist.length - 2]) continue;
+
+    const base = burstState.baseline[t.symbol];
+    const need = Number.isFinite(base) ? base * (1 + scalpingPremiumConfirmPct / 100) : Infinity;
+    if (optLtp < need) {
+      const reason = !Number.isFinite(base)
+        ? "no premium baseline at candle open"
+        : `premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% vs need +${scalpingPremiumConfirmPct}%`;
+      console.log(`[burst-scalp] ${t.symbol} skipped — option not confirming (${reason})`);
+      logSym(t.symbol, `BURST SCALP skipped — option not confirming (${reason})`);
+      continue;
+    }
+
+    const leg1SecStr = ((burstState.leg1Ms - burstState.bucketStartMs) / 1000).toFixed(0);
+    const logMsg = `WATCHDOG BURST SCALPING BUY (${burstState.side} — 1-min burst: ${burstMinBody} pts in ${leg1SecStr}s, +${burstNextPts} more in ${(leg2Ms / 1000).toFixed(0)}s at ${niftyLtp.toFixed(1)}; premium +${(((optLtp / base) - 1) * 100).toFixed(1)}% off ₹${base.toFixed(1)}) at ₹${optLtp.toFixed(2)} at ${currentTime}`;
+    console.log(`[burst-scalp] Triggering BUY for ${t.symbol} — ${logMsg}`);
+    if (waitingTrades.some((w) => w.symbol === t.symbol)) {
+      activateWaitingTrade(t.symbol, String(optLtp), logMsg);
+    } else {
+      updateActiveTradeBuy(t.symbol, String(optLtp), logMsg, true);
+    }
+    lastBurstFiredBucket = bucketKey;
+    burstState = null;
+    break;
   }
 }
 
@@ -6092,7 +7292,7 @@ async function tick() {
       ...waitingTrades.map((t) => t.symbol),
       ...activeTrades.filter((t) => t.status === "ACTIVE" && !t.inPosition).map((t) => t.symbol),
     ];
-    if (watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled) && scalpEligibleSymbols.length > 0) {
+    if (watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled || sumeshEnabled || sureshEnabled) && scalpEligibleSymbols.length > 0) {
       const waitingSymbols = scalpEligibleSymbols.join(",");
       const scalpLtpMap: Record<string, number> = {};
       try {
@@ -6119,6 +7319,11 @@ async function tick() {
       checkScalpingWatchdog(scalpLtpMap);
       checkTrendScalpWatchdog(scalpLtpMap);
       checkTrendJumpWatchdog(scalpLtpMap);
+      checkSumeshScalpWatchdog(scalpLtpMap);
+      checkSureshScalpWatchdog(scalpLtpMap);
+      checkLabheshScalpWatchdog(scalpLtpMap);
+      checkLiqRejectionExits(scalpLtpMap);
+      checkBurstScalpWatchdog(scalpLtpMap);
     }
 
     // 4. Auto Trigger check — auto-activate waiting trades based on time and/or price
@@ -6343,7 +7548,7 @@ export function getEngineState() {
 
     engineRunning,
 
-    scalpingWatchdogArmed: watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled),
+    scalpingWatchdogArmed: watchdogEnabled && scalpingEnabled && (liveReversalEnabled || trendScalpEnabled || trendJumpEnabled || sumeshEnabled || sureshEnabled),
 
     symbolsWithFirstSignal: [...symbolsWithFirstSignal],
 
